@@ -19,6 +19,7 @@
 - [การทดสอบและคุณภาพโค้ด](#การทดสอบและคุณภาพโค้ด)
 - [Deployment](#deployment)
 - [การตั้งค่าขณะรัน (Runtime Configuration)](#การตั้งค่าขณะรัน-runtime-configuration)
+- [ประวัติเวอร์ชัน](#ประวัติเวอร์ชัน)
 
 ## Features
 
@@ -364,3 +365,11 @@ cd apps/mobile && flutter analyze && flutter test
 | เพิ่มหมวดหมู่ใหม่                | `INSERT INTO category_video_configs (category_id, table_name, label) ...`                |          ✅          |
 
 การเพิ่มประเทศใหม่ต้องแก้ทั้ง `worker_settings.countries`, `apps/backend/internal/usecase/discover_usecase.go`, `apps/frontend/lib/countries.ts` และ `apps/mobile/lib/constants/countries.dart`
+
+## ประวัติเวอร์ชัน
+
+เวอร์ชันอยู่ที่ `package.json` ที่ root — **แก้โค้ดทุกครั้งต้องขึ้นเวอร์ชัน + เพิ่มแถวบนสุดของตารางนี้** · semver: แก้บั๊ก = เลขท้าย · เพิ่ม/เปลี่ยนการทำงาน = เลขกลาง · เปลี่ยนใหญ่ = เลขหน้า
+
+| เวอร์ชัน | วันที่ | สรุป                                                                                                    |
+| -------- | ------ | ------------------------------------------------------------------------------------------------------- |
+| 1.0.0    | —      | เวอร์ชันก่อนเริ่มบันทึกตาราง · เวอร์ชันส่วนย่อยตอนนี้: frontend 0.1.0 · mobile 1.0.1+3 (`pubspec.yaml`) |

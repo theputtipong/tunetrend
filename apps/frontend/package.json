@@ -14,7 +14,7 @@
     "@vercel/analytics": "^2.0.1",
     "@vercel/speed-insights": "^2.1.0",
     "driver.js": "^1.14.0",
-    "next": "16.4.5",
+    "next": "16.5.0",
     "react": "19.2.8",
     "react-dom": "19.2.8",
     "react-youtube": "^10.1.0",

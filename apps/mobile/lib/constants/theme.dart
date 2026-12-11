@@ -118,7 +118,8 @@ ThemeData buildAppTheme(Brightness brightness) {
   final base = brightness == Brightness.light
       ? ThemeData.light(useMaterial3: true)
       : ThemeData.dark(useMaterial3: true);
-  final body = GoogleFonts.plusJakartaSansTextTheme(base.textTheme).apply(
+  final body = base.textTheme.apply(
+    fontFamily: GoogleFonts.plusJakartaSans().fontFamily,
     bodyColor: AppColors.textPrimary,
     displayColor: AppColors.textPrimary,
   );

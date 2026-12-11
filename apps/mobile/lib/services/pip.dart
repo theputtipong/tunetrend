@@ -14,6 +14,14 @@ bool shouldAutoEnterPip({
 /// picture; pause whenever the app is hidden and not in PiP.
 bool shouldPauseOnHide({required bool isInPip}) => !isInPip;
 
+/// Auto-fullscreen on landscape must not fire for tablets, in PiP, or in a
+/// tiny window: it would pause the video.
+bool shouldAutoFullScreen({
+  required bool isTablet,
+  required bool isInPip,
+  required double shortestSide,
+}) => !isTablet && !isInPip && shortestSide >= 300;
+
 abstract class PipGateway {
   Future<bool> isAvailable();
 

@@ -424,15 +424,19 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
         MediaQuery.sizeOf(context).shortestSide >=
         _tabletShortestSideBreakpoint;
 
-    final player = YoutubePlayer(
-      key: _playerKey,
-      controller: _controller,
-      autoFullScreen: !isTablet,
-    );
-
     return ValueListenableBuilder<bool>(
       valueListenable: _isInPip,
       builder: (context, inPip, _) {
+        // A tiny (PiP) window turns landscape; auto-fullscreen would pause it.
+        final player = YoutubePlayer(
+          key: _playerKey,
+          controller: _controller,
+          autoFullScreen: shouldAutoFullScreen(
+            isTablet: isTablet,
+            isInPip: inPip,
+            shortestSide: MediaQuery.sizeOf(context).shortestSide,
+          ),
+        );
         if (inPip) {
           return ColoredBox(
             color: Colors.black,

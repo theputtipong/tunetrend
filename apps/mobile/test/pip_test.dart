@@ -110,6 +110,20 @@ void main() {
     });
   });
 
+  group('shouldAutoFullScreen', () {
+    test('only for phones outside PiP with a normal-sized window', () {
+      bool f(bool tablet, bool pip, double side) => shouldAutoFullScreen(
+        isTablet: tablet,
+        isInPip: pip,
+        shortestSide: side,
+      );
+      expect(f(true, false, 800), isFalse);
+      expect(f(false, true, 390), isFalse);
+      expect(f(false, false, 128), isFalse);
+      expect(f(false, false, 390), isTrue);
+    });
+  });
+
   group('shouldPauseOnHide', () {
     test('pauses when hidden outside PiP, keeps playing inside PiP', () {
       expect(shouldPauseOnHide(isInPip: false), isTrue);

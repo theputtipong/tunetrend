@@ -68,6 +68,10 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
   bool _isPlaying = false;
   // True while the share / playlist sheet is open so it cannot pop into PiP.
   bool _pipSuspended = false;
+  // The WebView is drawn by the Navigator overlay (OverlayPortal), above any
+  // widget in this route, so the lock must live in the overlay too.
+  OverlayEntry? _lockEntry;
+  Completer<void>? _unlockWaiter;
   late final YoutubePlayerController _controller;
   StreamSubscription<YoutubePlayerValue>? _playerSub;
 
@@ -191,6 +195,12 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     if (!mounted) return;
 
     if (_autoPlayChoice == null) {
+      // The prompt dialog would sit above the lock; wait for unlock.
+      if (_pocket.isLocked) {
+        final waiter = _unlockWaiter = Completer<void>();
+        await waiter.future;
+        if (!mounted) return;
+      }
       final accepted = await _askAutoPlay();
       if (!mounted) return;
       setState(() => _autoPlayChoice = accepted);
@@ -315,6 +325,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _pocket.addListener(_syncLockEntry);
     _controller = YoutubePlayerController.fromVideoId(
       videoId: widget.videoId,
       autoPlay: true,
@@ -326,6 +337,11 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _pocket.removeListener(_syncLockEntry);
+    _lockEntry?.remove();
+    _lockEntry?.dispose();
+    _lockEntry = null;
+    if (!(_unlockWaiter?.isCompleted ?? true)) _unlockWaiter!.complete();
     _pip.update(isPlaying: false, isOnPlayerScreen: false);
     _pocket.dispose();
     _isInPip.dispose();
@@ -335,15 +351,40 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     super.dispose();
   }
 
+  void _syncLockEntry() {
+    if (_pocket.isLocked && _lockEntry == null) {
+      final entry = OverlayEntry(
+        builder: (_) => Material(
+          type: MaterialType.transparency,
+          child: PocketLockOverlay(onUnlock: _pocket.unlock),
+        ),
+      );
+      _lockEntry = entry;
+      Overlay.of(context, rootOverlay: true).insert(entry);
+    } else if (!_pocket.isLocked && _lockEntry != null) {
+      _lockEntry!.remove();
+      _lockEntry!.dispose();
+      _lockEntry = null;
+      if (!(_unlockWaiter?.isCompleted ?? true)) _unlockWaiter!.complete();
+    }
+  }
+
   @override
-  void didChangeMetrics() => _refreshPipState();
+  void didChangeMetrics() => _refreshPipSoon();
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.paused) {
-      _pauseIfHiddenOutsidePip();
-    } else {
-      _refreshPipState();
+    _refreshPipSoon();
+    if (state == AppLifecycleState.paused) _pauseIfHiddenOutsidePip();
+  }
+
+  // PiP flags lag the lifecycle/metrics events, so poll again shortly after.
+  void _refreshPipSoon() {
+    _refreshPipState();
+    for (final ms in const [300, 1000]) {
+      Future<void>.delayed(Duration(milliseconds: ms), () {
+        if (mounted) _refreshPipState();
+      });
     }
   }
 
@@ -358,8 +399,8 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
 
   Future<void> _pauseIfHiddenOutsidePip() async {
     try {
-      // Entering PiP also reports `paused`; give the activity time to settle.
-      await Future<void>.delayed(const Duration(milliseconds: 300));
+      // Entering PiP can also report `paused`; wait, then re-check.
+      await Future<void>.delayed(const Duration(milliseconds: 500));
       if (!mounted) return;
       final state = WidgetsBinding.instance.lifecycleState;
       if (state != AppLifecycleState.paused &&
@@ -367,7 +408,8 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
         return;
       }
       final inPip = await _pipGateway.isInPip();
-      if (mounted) _isInPip.value = inPip;
+      if (!mounted) return;
+      _isInPip.value = inPip;
       if (shouldPauseOnHide(isInPip: inPip)) await _controller.pauseVideo();
     } catch (e) {
       debugPrint('Hidden-audio guard error: $e');
@@ -401,14 +443,9 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
         }
         return ListenableBuilder(
           listenable: _pocket,
-          builder: (context, _) => Stack(
-            children: [
-              Positioned.fill(child: _buildScaffold(t, lang, player)),
-              if (_pocket.isLocked)
-                Positioned.fill(
-                  child: PocketLockOverlay(onUnlock: _pocket.unlock),
-                ),
-            ],
+          builder: (context, _) => PopScope(
+            canPop: !_pocket.isLocked,
+            child: _buildScaffold(t, lang, player),
           ),
         );
       },

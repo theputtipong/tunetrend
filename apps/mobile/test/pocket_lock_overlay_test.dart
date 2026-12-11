@@ -30,7 +30,9 @@ void main() {
   testWidgets('hold 2s unlocks', (tester) async {
     var n = 0;
     await tester.pumpWidget(_host(onUnlock: () => n++));
-    final g = await tester.startGesture(tester.getCenter(find.byType(PocketLockOverlay)));
+    final g = await tester.startGesture(
+      tester.getCenter(find.byType(PocketLockOverlay)),
+    );
     await tester.pump(); // ticker takes its start time on the first frame
     await tester.pump(const Duration(milliseconds: 2100));
     await g.up();
@@ -40,13 +42,19 @@ void main() {
   testWidgets('release before 2s does not unlock', (tester) async {
     var n = 0;
     await tester.pumpWidget(_host(onUnlock: () => n++));
-    final g = await tester.startGesture(tester.getCenter(find.byType(PocketLockOverlay)));
+    final g = await tester.startGesture(
+      tester.getCenter(find.byType(PocketLockOverlay)),
+    );
     await tester.pump(const Duration(milliseconds: 1500));
     await g.up();
     await tester.pump();
     expect(n, 0);
     expect(
-      tester.widget<CircularProgressIndicator>(find.byType(CircularProgressIndicator)).value,
+      tester
+          .widget<CircularProgressIndicator>(
+            find.byType(CircularProgressIndicator),
+          )
+          .value,
       0,
     );
   });
@@ -61,5 +69,41 @@ void main() {
   testWidgets('back is blocked', (tester) async {
     await tester.pumpWidget(_host(onUnlock: () {}));
     expect(tester.widget<PopScope>(find.byType(PopScope)).canPop, false);
+  });
+
+  testWidgets('as an OverlayEntry above the route it blocks taps below', (
+    tester,
+  ) async {
+    var taps = 0;
+    late BuildContext ctx;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (c) {
+            ctx = c;
+            return Scaffold(
+              body: Center(
+                child: ElevatedButton(
+                  onPressed: () => taps++,
+                  child: const Text('under'),
+                ),
+              ),
+            );
+          },
+        ),
+      ),
+    );
+    final entry = OverlayEntry(
+      builder: (_) => Material(
+        type: MaterialType.transparency,
+        child: PocketLockOverlay(onUnlock: () {}),
+      ),
+    );
+    Overlay.of(ctx, rootOverlay: true).insert(entry);
+    await tester.pump();
+    await tester.tap(find.text('under'), warnIfMissed: false);
+    expect(taps, 0);
+    entry.remove();
+    entry.dispose();
   });
 }

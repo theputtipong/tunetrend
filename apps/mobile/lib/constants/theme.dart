@@ -118,8 +118,28 @@ ThemeData buildAppTheme(Brightness brightness) {
   final base = brightness == Brightness.light
       ? ThemeData.light(useMaterial3: true)
       : ThemeData.dark(useMaterial3: true);
-  final body = base.textTheme.apply(
-    fontFamily: GoogleFonts.plusJakartaSans().fontFamily,
+  // Per-style mapping keeps each weight's real font face (a bare fontFamily
+  // would only load the regular face).
+  TextStyle? jakarta(TextStyle? style) =>
+      style == null ? null : GoogleFonts.plusJakartaSans(textStyle: style);
+  final t = base.textTheme;
+  final body = TextTheme(
+    displayLarge: jakarta(t.displayLarge),
+    displayMedium: jakarta(t.displayMedium),
+    displaySmall: jakarta(t.displaySmall),
+    headlineLarge: jakarta(t.headlineLarge),
+    headlineMedium: jakarta(t.headlineMedium),
+    headlineSmall: jakarta(t.headlineSmall),
+    titleLarge: jakarta(t.titleLarge),
+    titleMedium: jakarta(t.titleMedium),
+    titleSmall: jakarta(t.titleSmall),
+    bodyLarge: jakarta(t.bodyLarge),
+    bodyMedium: jakarta(t.bodyMedium),
+    bodySmall: jakarta(t.bodySmall),
+    labelLarge: jakarta(t.labelLarge),
+    labelMedium: jakarta(t.labelMedium),
+    labelSmall: jakarta(t.labelSmall),
+  ).apply(
     bodyColor: AppColors.textPrimary,
     displayColor: AppColors.textPrimary,
   );

@@ -73,6 +73,7 @@ class _PocketLockOverlayState extends State<PocketLockOverlay>
                 const SizedBox(height: 16),
                 Text(
                   currentStrings.pocketLockedHint,
+                  textAlign: TextAlign.center,
                   style: const TextStyle(color: Colors.white),
                 ),
               ],

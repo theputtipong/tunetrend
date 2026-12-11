@@ -34,8 +34,9 @@ class PocketModeController extends ChangeNotifier {
     if (_locked) return;
     _locked = true;
     notifyListeners();
-    await _device.keepScreenOn(true);
-    await _device.dimToMinimum();
+    await _safe(() => _device.keepScreenOn(true));
+    if (!_locked) return;
+    await _safe(_device.dimToMinimum);
   }
 
   Future<void> unlock() async {
@@ -46,8 +47,16 @@ class PocketModeController extends ChangeNotifier {
   }
 
   Future<void> _release() async {
-    await _device.keepScreenOn(false);
-    await _device.restoreBrightness();
+    await _safe(() => _device.keepScreenOn(false));
+    await _safe(_device.restoreBrightness);
+  }
+
+  Future<void> _safe(Future<void> Function() call) async {
+    try {
+      await call();
+    } catch (e) {
+      debugPrint('PocketMode device error: $e');
+    }
   }
 
   @override

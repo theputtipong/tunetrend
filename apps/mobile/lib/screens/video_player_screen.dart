@@ -23,6 +23,7 @@ import '../widgets/song_list_skeleton.dart';
 import '../widgets/song_tile.dart';
 import '../widgets/state_message.dart';
 import '../widgets/trend_tabs.dart';
+import 'tune_trend_app.dart' show routeObserver;
 
 const _autoPlayDelay = Duration(seconds: 5);
 const _autoPlayPromptCountdownSeconds = 5;
@@ -57,7 +58,7 @@ class VideoPlayerScreen extends StatefulWidget {
 }
 
 class _VideoPlayerScreenState extends State<VideoPlayerScreen>
-    with WidgetsBindingObserver {
+    with WidgetsBindingObserver, RouteAware {
   final _api = ApiClient();
   final _pocket = PocketModeController(PluginPocketModeDevice());
   final _pipGateway = FloatingPipGateway();
@@ -223,7 +224,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
   /// pop into PiP, then re-arms if it is still playing.
   Future<void> _withPipSuspended(Future<void> Function() action) async {
     _pipSuspended = true;
-    _pip.update(isPlaying: false, isOnPlayerScreen: true);
+    await _pip.update(isPlaying: false, isOnPlayerScreen: true);
     try {
       await action();
     } finally {
@@ -322,10 +323,33 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final route = ModalRoute.of(context);
+    if (route != null) routeObserver.subscribe(this, route);
+  }
+
+  // Another player (related song) was pushed over this one: it must not arm.
+  @override
+  void didPushNext() {
+    _pip.update(isPlaying: false, isOnPlayerScreen: false);
+  }
+
+  // The covering screen disarmed the shared native flag on dispose; re-apply.
+  @override
+  void didPopNext() {
+    _pip.reset();
+    if (!_pipSuspended) {
+      _pip.update(isPlaying: _isPlaying, isOnPlayerScreen: true);
+    }
+  }
+
+  @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _pocket.addListener(_syncLockEntry);
+    _isInPip.addListener(_unlockWhenPipEntered);
     _controller = YoutubePlayerController.fromVideoId(
       videoId: widget.videoId,
       autoPlay: true,
@@ -336,8 +360,10 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
 
   @override
   void dispose() {
+    routeObserver.unsubscribe(this);
     WidgetsBinding.instance.removeObserver(this);
     _pocket.removeListener(_syncLockEntry);
+    _isInPip.removeListener(_unlockWhenPipEntered);
     _lockEntry?.remove();
     _lockEntry?.dispose();
     _lockEntry = null;
@@ -351,12 +377,31 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     super.dispose();
   }
 
+  void _unlockWhenPipEntered() {
+    if (_isInPip.value && _pocket.isLocked) _pocket.unlock();
+  }
+
+  // Bottom edge of the player in screen coordinates (0 if not laid out).
+  double _videoBottom() {
+    final box = _playerKey.currentContext?.findRenderObject() as RenderBox?;
+    if (box == null || !box.hasSize || !box.attached) return 0;
+    return box.localToGlobal(Offset(0, box.size.height)).dy;
+  }
+
   void _syncLockEntry() {
     if (_pocket.isLocked && _lockEntry == null) {
+      if (_isInPip.value) {
+        _pocket.unlock();
+        return;
+      }
+      final videoBottom = _videoBottom();
       final entry = OverlayEntry(
         builder: (_) => Material(
           type: MaterialType.transparency,
-          child: PocketLockOverlay(onUnlock: _pocket.unlock),
+          child: PocketLockOverlay(
+            onUnlock: _pocket.unlock,
+            videoBottom: videoBottom,
+          ),
         ),
       );
       _lockEntry = entry;
@@ -424,35 +469,40 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
         MediaQuery.sizeOf(context).shortestSide >=
         _tabletShortestSideBreakpoint;
 
-    return ValueListenableBuilder<bool>(
-      valueListenable: _isInPip,
-      builder: (context, inPip, _) {
-        // A tiny (PiP) window turns landscape; auto-fullscreen would pause it.
-        final player = YoutubePlayer(
-          key: _playerKey,
-          controller: _controller,
-          autoFullScreen: shouldAutoFullScreen(
-            isTablet: isTablet,
-            isInPip: inPip,
-            shortestSide: MediaQuery.sizeOf(context).shortestSide,
-          ),
-        );
-        if (inPip) {
-          return ColoredBox(
-            color: Colors.black,
-            child: Center(
-              child: AspectRatio(aspectRatio: 16 / 9, child: player),
+    return ListenableBuilder(
+      listenable: _pocket,
+      builder: (context, _) => ValueListenableBuilder<bool>(
+        valueListenable: _isInPip,
+        builder: (context, inPip, _) {
+          // A tiny (PiP) window turns landscape; auto-fullscreen would pause it.
+          final player = YoutubePlayer(
+            key: _playerKey,
+            controller: _controller,
+            autoFullScreen:
+                shouldAutoFullScreen(
+                  isTablet: isTablet,
+                  isInPip: inPip,
+                  shortestSide: MediaQuery.sizeOf(context).shortestSide,
+                ) &&
+                !_pocket.isLocked,
+          );
+          if (inPip) {
+            return ColoredBox(
+              color: Colors.black,
+              child: Center(
+                child: AspectRatio(aspectRatio: 16 / 9, child: player),
+              ),
+            );
+          }
+          return ListenableBuilder(
+            listenable: _pocket,
+            builder: (context, _) => PopScope(
+              canPop: !_pocket.isLocked,
+              child: _buildScaffold(t, lang, player),
             ),
           );
-        }
-        return ListenableBuilder(
-          listenable: _pocket,
-          builder: (context, _) => PopScope(
-            canPop: !_pocket.isLocked,
-            child: _buildScaffold(t, lang, player),
-          ),
-        );
-      },
+        },
+      ),
     );
   }
 

@@ -175,4 +175,37 @@ void main() {
       expect(await g.isInPip(), isTrue);
     });
   });
+
+  group('PipArmer shared native flag', () {
+    test('reset lets a screen re-arm after another screen disarmed', () async {
+      final g = _SharedFlagGateway();
+      final a = PipArmer(g);
+      final b = PipArmer(g);
+      await a.update(isPlaying: true, isOnPlayerScreen: true);
+      await b.update(isPlaying: true, isOnPlayerScreen: true);
+      await b.update(isPlaying: false, isOnPlayerScreen: false); // B disposed
+      expect(g.armed, isFalse);
+      await a.update(isPlaying: true, isOnPlayerScreen: true);
+      expect(g.armed, isFalse, reason: 'cached state skips the gateway');
+      await a.reset();
+      await a.update(isPlaying: true, isOnPlayerScreen: true);
+      expect(g.armed, isTrue);
+    });
+  });
+}
+
+class _SharedFlagGateway implements PipGateway {
+  bool armed = false;
+
+  @override
+  Future<bool> isAvailable() async => true;
+
+  @override
+  Future<bool> armAutoEnter() async => armed = true;
+
+  @override
+  Future<void> disarm() async => armed = false;
+
+  @override
+  Future<bool> isInPip() async => false;
 }

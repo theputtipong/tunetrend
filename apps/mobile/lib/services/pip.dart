@@ -136,6 +136,16 @@ class PipArmer {
     return run;
   }
 
+  /// Forget the cached state so the next [update] re-applies it to the
+  /// gateway (another screen may have changed the shared native flag).
+  Future<void> reset() {
+    final run = _queue.then((_) {
+      _armed = false;
+    });
+    _queue = run.catchError((_) {});
+    return run;
+  }
+
   Future<void> _apply(bool want) async {
     if (want == _armed) return;
     if (!await _gateway.isAvailable()) return;

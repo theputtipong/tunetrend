@@ -3,7 +3,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:tunetrend_mobile/i18n/dictionary.dart';
 import 'package:tunetrend_mobile/widgets/pocket_lock_overlay.dart';
 
-Widget _host({required VoidCallback onUnlock, VoidCallback? onUnder}) {
+Widget _host({
+  required VoidCallback onUnlock,
+  VoidCallback? onUnder,
+  double videoBottom = 0,
+}) {
   return MaterialApp(
     home: Scaffold(
       body: Stack(
@@ -14,7 +18,12 @@ Widget _host({required VoidCallback onUnlock, VoidCallback? onUnder}) {
               child: const Text('under'),
             ),
           ),
-          Positioned.fill(child: PocketLockOverlay(onUnlock: onUnlock)),
+          Positioned.fill(
+            child: PocketLockOverlay(
+              onUnlock: onUnlock,
+              videoBottom: videoBottom,
+            ),
+          ),
         ],
       ),
     ),
@@ -25,6 +34,30 @@ void main() {
   testWidgets('shows locked hint', (tester) async {
     await tester.pumpWidget(_host(onUnlock: () {}));
     expect(find.text(currentStrings.pocketLockedHint), findsOneWidget);
+  });
+
+  testWidgets('scrim starts at videoBottom; video area stays clear', (
+    tester,
+  ) async {
+    await tester.pumpWidget(_host(onUnlock: () {}, videoBottom: 220));
+    final scrim = find.byKey(const ValueKey('pocket-lock-scrim'));
+    expect(tester.getTopLeft(scrim).dy, 220);
+    // Nothing is painted above the video's bottom edge except the overlay's
+    // touch-blocking Listener: no ColoredBox covers that region.
+    for (final box in tester.widgetList<ColoredBox>(
+      find.descendant(
+        of: find.byType(PocketLockOverlay),
+        matching: find.byType(ColoredBox),
+      ),
+    )) {
+      expect(box.color.a, lessThan(1));
+    }
+    final blocked = <int>[];
+    await tester.pumpWidget(
+      _host(onUnlock: () {}, onUnder: () => blocked.add(1), videoBottom: 220),
+    );
+    await tester.tapAt(const Offset(400, 100)); // over the video area
+    expect(blocked, isEmpty);
   });
 
   testWidgets('hold 2s unlocks', (tester) async {

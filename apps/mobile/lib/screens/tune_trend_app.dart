@@ -9,6 +9,9 @@ import '../services/analytics_service.dart';
 import '../services/auth_service.dart';
 import 'home_shell.dart';
 
+/// Lets screens react to routes pushed over / popped off them.
+final routeObserver = RouteObserver<ModalRoute<void>>();
+
 class TuneTrendApp extends StatefulWidget {
   const TuneTrendApp({super.key});
 
@@ -62,7 +65,7 @@ class _TuneTrendAppState extends State<TuneTrendApp>
       title: 'TuneTrend',
       debugShowCheckedModeBanner: false,
       theme: buildAppTheme(brightness),
-      navigatorObservers: [AnalyticsService().observer],
+      navigatorObservers: [AnalyticsService().observer, routeObserver],
       builder: (context, child) => ShowCaseWidget(builder: (context) => child!),
       home: HomeShell(initialCountry: initialCountry),
     );

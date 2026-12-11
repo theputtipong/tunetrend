@@ -1,13 +1,18 @@
 import 'dart:io' show Platform;
 
 import 'package:floating/floating.dart';
-import 'package:flutter/services.dart' show MethodChannel, PlatformException;
+import 'package:flutter/services.dart'
+    show MethodChannel, MissingPluginException, PlatformException;
 
 /// Auto-enter PiP only while a video is playing on the player screen.
 bool shouldAutoEnterPip({
   required bool isPlaying,
   required bool isOnPlayerScreen,
 }) => isPlaying && isOnPlayerScreen;
+
+/// Audio must not keep playing while the app is hidden without a floating
+/// picture; pause whenever the app is hidden and not in PiP.
+bool shouldPauseOnHide({required bool isInPip}) => !isInPip;
 
 abstract class PipGateway {
   Future<bool> isAvailable();
@@ -17,6 +22,9 @@ abstract class PipGateway {
   Future<bool> armAutoEnter();
 
   Future<void> disarm();
+
+  /// Whether the activity is currently showing in picture-in-picture.
+  Future<bool> isInPip();
 }
 
 /// Android-only PiP. SDK 31+ uses the `floating` plugin (OnLeavePiP);
@@ -68,6 +76,18 @@ class FloatingPipGateway implements PipGateway {
       // fall through: not armed
     }
     return false;
+  }
+
+  @override
+  Future<bool> isInPip() async {
+    if (!_isAndroid) return false;
+    try {
+      return await _legacy.invokeMethod<bool>('isInPip') ?? false;
+    } on PlatformException {
+      return false;
+    } on MissingPluginException {
+      return false;
+    }
   }
 
   @override

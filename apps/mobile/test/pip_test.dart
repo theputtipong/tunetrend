@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tunetrend_mobile/services/pip.dart';
 
@@ -18,6 +19,9 @@ class FakePipGateway implements PipGateway {
 
   @override
   Future<void> disarm() async => calls.add('disarm');
+
+  @override
+  Future<bool> isInPip() async => false;
 }
 
 void main() {
@@ -103,6 +107,58 @@ void main() {
       expect(await g.isAvailable(), isFalse);
       expect(await g.armAutoEnter(), isFalse);
       await g.disarm();
+    });
+  });
+
+  group('shouldPauseOnHide', () {
+    test('pauses when hidden outside PiP, keeps playing inside PiP', () {
+      expect(shouldPauseOnHide(isInPip: false), isTrue);
+      expect(shouldPauseOnHide(isInPip: true), isFalse);
+    });
+  });
+
+  group('FloatingPipGateway SDK branching', () {
+    const channel = MethodChannel('tunetrend/pip_legacy');
+    late List<String> calls;
+
+    void mockSdk(int sdk, {bool inPip = false}) {
+      calls = [];
+      TestWidgetsFlutterBinding.ensureInitialized();
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, (call) async {
+            calls.add('${call.method}:${call.arguments}');
+            if (call.method == 'sdkInt') return sdk;
+            if (call.method == 'isInPip') return inPip;
+            return null;
+          });
+    }
+
+    tearDown(() {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, null);
+    });
+
+    test('sdk 24 is unavailable and does not arm', () async {
+      mockSdk(24);
+      final g = FloatingPipGateway(isAndroid: true, legacyChannel: channel);
+      expect(await g.isAvailable(), isFalse);
+      expect(await g.armAutoEnter(), isFalse);
+      expect(calls.where((c) => c.startsWith('setAutoEnter')), isEmpty);
+    });
+
+    test('sdk 28 arms and disarms through the legacy channel', () async {
+      mockSdk(28);
+      final g = FloatingPipGateway(isAndroid: true, legacyChannel: channel);
+      expect(await g.armAutoEnter(), isTrue);
+      await g.disarm();
+      expect(calls, contains('setAutoEnter:true'));
+      expect(calls, contains('setAutoEnter:false'));
+    });
+
+    test('isInPip reads the legacy channel', () async {
+      mockSdk(28, inPip: true);
+      final g = FloatingPipGateway(isAndroid: true, legacyChannel: channel);
+      expect(await g.isInPip(), isTrue);
     });
   });
 }

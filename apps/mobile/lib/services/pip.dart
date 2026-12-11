@@ -1,7 +1,7 @@
 import 'dart:io' show Platform;
 
 import 'package:floating/floating.dart';
-import 'package:flutter/services.dart' show PlatformException;
+import 'package:flutter/services.dart' show MethodChannel, PlatformException;
 
 /// Auto-enter PiP only while a video is playing on the player screen.
 bool shouldAutoEnterPip({
@@ -13,25 +13,38 @@ abstract class PipGateway {
   Future<bool> isAvailable();
 
   /// Enter PiP automatically when the user leaves the app.
-  Future<void> armAutoEnter();
+  /// Returns true only if auto-enter is actually armed.
+  Future<bool> armAutoEnter();
 
   Future<void> disarm();
 }
 
-/// Android-only PiP via the `floating` plugin. No-op on other platforms.
+/// Android-only PiP. SDK 31+ uses the `floating` plugin (OnLeavePiP);
+/// SDK 26-30 uses MainActivity.onUserLeaveHint via a small method channel.
+/// No-op on other platforms.
 class FloatingPipGateway implements PipGateway {
-  FloatingPipGateway({this._floating, bool? isAndroid})
-    : _isAndroid = isAndroid ?? Platform.isAndroid;
+  FloatingPipGateway({
+    this._floating,
+    bool? isAndroid,
+    MethodChannel? legacyChannel,
+  }) : _isAndroid = isAndroid ?? Platform.isAndroid,
+       _legacy = legacyChannel ?? const MethodChannel('tunetrend/pip_legacy');
 
   final bool _isAndroid;
+  final MethodChannel _legacy;
   Floating? _floating;
+  int? _sdk;
 
   Floating get _f => _floating ??= Floating();
+
+  Future<int> _sdkInt() async =>
+      _sdk ??= await _legacy.invokeMethod<int>('sdkInt') ?? 0;
 
   @override
   Future<bool> isAvailable() async {
     if (!_isAndroid) return false;
     try {
+      if (await _sdkInt() < 26) return false;
       return await _f.isPipAvailable;
     } on PlatformException {
       return false;
@@ -39,20 +52,34 @@ class FloatingPipGateway implements PipGateway {
   }
 
   @override
-  Future<void> armAutoEnter() async {
-    if (!_isAndroid) return;
+  Future<bool> armAutoEnter() async {
+    if (!_isAndroid) return false;
     try {
-      await _f.enable(const OnLeavePiP(aspectRatio: Rational.landscape()));
+      final sdk = await _sdkInt();
+      if (sdk >= 31) {
+        await _f.enable(const OnLeavePiP(aspectRatio: Rational.landscape()));
+        return true;
+      }
+      if (sdk >= 26) {
+        await _legacy.invokeMethod<void>('setAutoEnter', true);
+        return true;
+      }
     } on PlatformException {
-      // OnLeavePiP needs Android 12+ (SDK 31); older versions: no auto-enter.
+      // fall through: not armed
     }
+    return false;
   }
 
   @override
   Future<void> disarm() async {
     if (!_isAndroid) return;
     try {
-      await _f.cancelOnLeavePiP();
+      final sdk = await _sdkInt();
+      if (sdk >= 31) {
+        await _f.cancelOnLeavePiP();
+      } else if (sdk >= 26) {
+        await _legacy.invokeMethod<void>('setAutoEnter', false);
+      }
     } on PlatformException {
       // Nothing to cancel.
     }
@@ -85,10 +112,10 @@ class PipArmer {
     if (want == _armed) return;
     if (!await _gateway.isAvailable()) return;
     if (want) {
-      await _gateway.armAutoEnter();
+      _armed = await _gateway.armAutoEnter();
     } else {
       await _gateway.disarm();
+      _armed = false;
     }
-    _armed = want;
   }
 }

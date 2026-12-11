@@ -2,15 +2,19 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:tunetrend_mobile/services/pip.dart';
 
 class FakePipGateway implements PipGateway {
-  FakePipGateway({this.available = true});
+  FakePipGateway({this.available = true, this.armResult = true});
   final bool available;
+  bool armResult;
   final List<String> calls = [];
 
   @override
   Future<bool> isAvailable() async => available;
 
   @override
-  Future<void> armAutoEnter() async => calls.add('arm');
+  Future<bool> armAutoEnter() async {
+    calls.add('arm');
+    return armResult;
+  }
 
   @override
   Future<void> disarm() async => calls.add('disarm');
@@ -63,6 +67,17 @@ void main() {
       expect(g.calls, isEmpty);
     });
 
+    test('stays unarmed when arm fails and retries on next update', () async {
+      final g = FakePipGateway(armResult: false);
+      final armer = PipArmer(g);
+      await armer.update(isPlaying: true, isOnPlayerScreen: true);
+      await armer.update(isPlaying: true, isOnPlayerScreen: true);
+      g.armResult = true;
+      await armer.update(isPlaying: true, isOnPlayerScreen: true);
+      await armer.update(isPlaying: true, isOnPlayerScreen: true);
+      expect(g.calls, ['arm', 'arm', 'arm']);
+    });
+
     test('does not disarm when never armed', () async {
       final g = FakePipGateway();
       final armer = PipArmer(g);
@@ -79,6 +94,15 @@ void main() {
         armer.update(isPlaying: true, isOnPlayerScreen: true),
       ]);
       expect(g.calls, ['arm', 'disarm', 'arm']);
+    });
+  });
+
+  group('FloatingPipGateway off Android', () {
+    test('unavailable and no-ops', () async {
+      final g = FloatingPipGateway(isAndroid: false);
+      expect(await g.isAvailable(), isFalse);
+      expect(await g.armAutoEnter(), isFalse);
+      await g.disarm();
     });
   });
 }

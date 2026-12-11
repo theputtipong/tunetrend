@@ -70,6 +70,8 @@ const enStrings = AppStrings(
   updateRequiredDescription: 'A new version of TuneTrend is available. Please update to keep using the app.',
   updateNowButton: 'Update now',
   shareTooltip: 'Share',
+  lockScreenTooltip: 'Lock screen',
+  pocketLockedHint: 'Locked · Hold for 2 seconds to unlock',
   shareMessage: _shareMessage,
   errorTitle: "Couldn't load trending songs",
   errorDescription: "We couldn't reach the TuneTrend service. Check your connection and try again.",

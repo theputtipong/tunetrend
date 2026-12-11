@@ -70,6 +70,8 @@ const thStrings = AppStrings(
       'TuneTrend เวอร์ชันใหม่พร้อมใช้งานแล้ว กรุณาอัปเดตเพื่อใช้งานแอปต่อ',
   updateNowButton: 'อัปเดตเลย',
   shareTooltip: 'แชร์',
+  lockScreenTooltip: 'ล็อกหน้าจอ',
+  pocketLockedHint: 'ล็อกอยู่ · กดค้าง 2 วินาทีเพื่อปลด',
   shareMessage: _shareMessage,
   errorTitle: 'โหลดเพลงกำลังฮิตไม่สำเร็จ',
   errorDescription: 'เราไม่สามารถเชื่อมต่อกับ TuneTrend service ได้ ตรวจสอบการเชื่อมต่อแล้วลองใหม่อีกครั้ง',

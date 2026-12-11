@@ -37,6 +37,8 @@ class AppStrings {
   final String updateNowButton;
 
   final String shareTooltip;
+  final String lockScreenTooltip;
+  final String pocketLockedHint;
   final String Function(String title, String url, String? appUrl) shareMessage;
 
   final String errorTitle;
@@ -201,6 +203,8 @@ class AppStrings {
     required this.updateRequiredDescription,
     required this.updateNowButton,
     required this.shareTooltip,
+    required this.lockScreenTooltip,
+    required this.pocketLockedHint,
     required this.shareMessage,
     required this.errorTitle,
     required this.errorDescription,

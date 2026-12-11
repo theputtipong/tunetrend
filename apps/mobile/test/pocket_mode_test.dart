@@ -35,7 +35,7 @@ void main() {
     await controller.lock();
     await controller.unlock();
     expect(device.calls.sublist(device.calls.length - 2),
-        ['keepOn:false', 'restore']);
+        ['restore', 'keepOn:false']);
     expect(controller.isLocked, false);
   });
 
@@ -55,7 +55,7 @@ void main() {
     controller.dispose();
     await Future<void>.delayed(Duration.zero);
     expect(device.calls.sublist(device.calls.length - 2),
-        ['keepOn:false', 'restore']);
+        ['restore', 'keepOn:false']);
   });
 
   test('notifies listeners on lock and unlock', () async {
@@ -79,11 +79,12 @@ void main() {
     final unlocking = c.unlock();
     d.keepOnCompleters[0].complete();
     await locking;
-    d.keepOnCompleters[1].complete();
     d.restoreCompleter.complete();
+    await Future<void>.delayed(Duration.zero);
+    d.keepOnCompleters[1].complete();
     await unlocking;
     expect(c.isLocked, false);
-    expect(d.calls, ['keepOn:true', 'keepOn:false', 'restore']);
+    expect(d.calls, ['keepOn:true', 'restore', 'keepOn:false']);
   });
 
   test('dispose during pending lock does not dim afterwards', () async {
@@ -105,7 +106,7 @@ void main() {
     expect(t.calls, ['keepOn:true', 'dim']);
     await c.unlock();
     c.dispose();
-    expect(t.calls, ['keepOn:true', 'dim', 'keepOn:false', 'restore']);
+    expect(t.calls, ['keepOn:true', 'dim', 'restore', 'keepOn:false']);
   });
 }
 

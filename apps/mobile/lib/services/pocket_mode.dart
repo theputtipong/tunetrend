@@ -47,8 +47,11 @@ class PocketModeController extends ChangeNotifier {
   }
 
   Future<void> _release() async {
-    await _safe(() => _device.keepScreenOn(false));
+    // Order matters: screen_brightness's reset re-applies a copy of the window
+    // attributes taken while KEEP_SCREEN_ON was set, so clearing the wakelock
+    // first leaves the flag stuck on. Reset brightness first, then release.
     await _safe(_device.restoreBrightness);
+    await _safe(() => _device.keepScreenOn(false));
   }
 
   Future<void> _safe(Future<void> Function() call) async {

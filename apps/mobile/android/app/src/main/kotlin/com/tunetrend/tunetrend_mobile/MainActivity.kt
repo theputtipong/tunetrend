@@ -34,7 +34,10 @@ class MainActivity : FlutterActivity() {
             it.setMethodCallHandler { call, result ->
                 when (call.method) {
                     "getInitialLink" -> {
-                        val url = if (!initialLinkConsumed && intent?.action == Intent.ACTION_VIEW) {
+                        val url = if (!initialLinkConsumed &&
+                            intent?.action == Intent.ACTION_VIEW &&
+                            (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) == 0
+                        ) {
                             intent?.data?.toString()
                         } else null
                         initialLinkConsumed = true

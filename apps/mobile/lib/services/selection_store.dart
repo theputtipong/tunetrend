@@ -52,11 +52,6 @@ class SelectionStore {
       if (t.key == _tab) tab = t;
     }
     final categoryId = _category ?? '';
-    // Music videos / searched tabs only exist with no category filter.
-    if (categoryId.isNotEmpty &&
-        (tab == TrendTab.musicVideos || tab == TrendTab.searched)) {
-      tab = TrendTab.trending;
-    }
     return SavedSelection(country: country, tab: tab, categoryId: categoryId);
   }
 

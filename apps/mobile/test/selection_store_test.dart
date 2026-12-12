@@ -46,7 +46,7 @@ void main() {
     expect(s.tab, TrendTab.trending);
   });
 
-  test('category with a category-less tab resets tab to trending', () async {
+  test('saved mv tab with a category restores exactly', () async {
     SharedPreferences.setMockInitialValues({
       'tunetrend_sel_tab': 'mv',
       'tunetrend_sel_category': '20',
@@ -54,7 +54,7 @@ void main() {
     final store = SelectionStore.forTest();
     await store.load();
     final s = store.resolve(locale);
-    expect(s.tab, TrendTab.trending);
+    expect(s.tab, TrendTab.musicVideos);
     expect(s.categoryId, '20');
   });
 

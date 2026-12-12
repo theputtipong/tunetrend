@@ -6,6 +6,7 @@ import 'package:lottie/lottie.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 
 import '../constants/theme.dart';
+import '../services/deep_link.dart';
 import '../services/messaging_service.dart';
 import '../services/remote_config_service.dart';
 import '../services/selection_store.dart';
@@ -39,6 +40,7 @@ class _SplashAppState extends State<SplashApp> {
 
     FirebaseMessaging.onBackgroundMessage(firebaseMessagingBackgroundHandler);
     unawaited(MessagingService.initialize());
+    unawaited(DeepLinkChannel.start());
     await RemoteConfigController.instance.load();
     await SelectionStore.instance.load();
 

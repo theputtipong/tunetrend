@@ -1,6 +1,7 @@
 import 'dart:ui';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../constants/countries.dart';
 import '../constants/tabs.dart';
@@ -145,4 +146,33 @@ bool _navigateToPlayer(DeepLinkTarget target, String title, String country) {
     ),
   );
   return true;
+}
+
+/// Receives Android App Links from MainActivity (`tunetrend/deep_link`).
+class DeepLinkChannel {
+  static const MethodChannel _channel = MethodChannel('tunetrend/deep_link');
+
+  static Future<void> start({DeepLinkOpener? opener}) async {
+    final target = opener ?? DeepLinkOpener.instance;
+    _channel.setMethodCallHandler((call) async {
+      if (call.method == 'onLink') _handle(call.arguments, target);
+      return null;
+    });
+    try {
+      final initial = await _channel.invokeMethod<String>('getInitialLink');
+      _handle(initial, target);
+    } on MissingPluginException {
+      // Not running on Android.
+    } on PlatformException {
+      // Ignore; links are optional.
+    }
+  }
+
+  static void _handle(Object? url, DeepLinkOpener opener) {
+    if (url is! String) return;
+    final uri = Uri.tryParse(url);
+    if (uri == null) return;
+    final parsed = parseLinkUri(uri);
+    if (parsed != null) opener.open(parsed);
+  }
 }

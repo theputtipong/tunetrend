@@ -116,6 +116,19 @@ void main() {
       title: 'Given',
     );
 
+    test('hasPending: queued, in flight, then done', () async {
+      final o = make((id) async => 'T-$id');
+      expect(o.hasPending, isFalse);
+      o.open(a);
+      expect(o.hasPending, isTrue);
+      o.markReady();
+      expect(o.hasPending, isTrue); // title fetch in flight
+      await Future<void>.delayed(Duration.zero);
+      await Future<void>.delayed(Duration.zero);
+      expect(navigated, hasLength(1));
+      expect(o.hasPending, isFalse);
+    });
+
     test('queues before ready and opens only the latest', () async {
       final o = make((id) async => 'T-$id');
       o.open(a);

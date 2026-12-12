@@ -12,6 +12,7 @@ import '../models/song.dart';
 import 'about_screen.dart';
 import '../services/analytics_service.dart';
 import '../services/api_client.dart';
+import '../services/deep_link.dart';
 import '../services/selection_store.dart';
 import '../widgets/category_filter.dart';
 import '../widgets/country_selector.dart';
@@ -106,7 +107,14 @@ class _TrendsScreenState extends State<TrendsScreen> {
     _loadCategories().then((_) {
       if (!mounted) return;
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!OnboardingController.instance.value && mounted) {
+        if (!mounted) return;
+        // A player opened from a link/notification sits on top: leave the
+        // tour unseen so it shows on a later launch.
+        if (Navigator.of(context).canPop() ||
+            DeepLinkOpener.instance.hasPending) {
+          return;
+        }
+        if (!OnboardingController.instance.value) {
           ShowCaseWidget.of(context).startShowCase(_tourKeys);
           OnboardingController.instance.markSeen();
         }

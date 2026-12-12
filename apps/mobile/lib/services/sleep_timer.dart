@@ -4,6 +4,12 @@ import 'package:flutter/foundation.dart';
 
 enum SleepTimerMode { off, minutes, endOfVideo }
 
+/// Whether the player may auto-advance to the next song.
+bool shouldContinueAutoplay({
+  required bool stoppedBySleep,
+  required bool? autoPlayChoice,
+}) => !stoppedBySleep && autoPlayChoice == true;
+
 /// A player the sleep timer can fade out and stop.
 abstract class SleepTimerTarget {
   Future<void> setVolume(int v);

@@ -194,6 +194,29 @@ void main() {
     expect(bad.calls, ['vol100', 'release']);
     expect(target.calls, ['pause', 'release']);
   });
+
+  group('shouldContinueAutoplay', () {
+    test('false when stopped by sleep', () {
+      expect(
+        shouldContinueAutoplay(stoppedBySleep: true, autoPlayChoice: true),
+        isFalse,
+      );
+    });
+    test('true only when user chose autoplay', () {
+      expect(
+        shouldContinueAutoplay(stoppedBySleep: false, autoPlayChoice: true),
+        isTrue,
+      );
+      expect(
+        shouldContinueAutoplay(stoppedBySleep: false, autoPlayChoice: false),
+        isFalse,
+      );
+      expect(
+        shouldContinueAutoplay(stoppedBySleep: false, autoPlayChoice: null),
+        isFalse,
+      );
+    });
+  });
 }
 
 class _ThrowingTarget extends _Target {

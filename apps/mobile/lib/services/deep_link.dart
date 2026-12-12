@@ -94,6 +94,10 @@ class DeepLinkOpener {
   bool _ready = false;
   DeepLinkTarget? _pending;
   int _latest = 0;
+  int _inFlight = 0;
+
+  /// True while a target is queued or still being resolved/opened.
+  bool get hasPending => _pending != null || _inFlight > 0;
 
   void open(DeepLinkTarget target) {
     _pending = target;
@@ -109,7 +113,8 @@ class DeepLinkOpener {
     final target = _pending;
     if (target == null) return;
     _pending = null;
-    _resolveAndNavigate(target, ++_latest);
+    _inFlight++;
+    _resolveAndNavigate(target, ++_latest).whenComplete(() => _inFlight--);
   }
 
   Future<void> _resolveAndNavigate(DeepLinkTarget target, int ticket) async {

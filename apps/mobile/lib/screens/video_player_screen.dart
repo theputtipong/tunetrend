@@ -65,7 +65,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
   final _pocket = PocketModeController(PluginPocketModeDevice());
   late final _sleepTarget = _SleepTarget(
     onSetVolume: (v) => _controller.setVolume(v),
-    onPause: () => _controller.pauseVideo(),
+    onPause: _onSleepPause,
     onReleasePocket: () => _pocket.unlock(),
   );
   final _pipGateway = FloatingPipGateway();
@@ -85,6 +85,11 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
 
   late bool? _autoPlayChoice = widget.queue != null ? true : null;
   bool _handledEnd = false;
+
+  // Set when the sleep timer stopped playback: nothing may auto-advance until
+  // the user presses play again.
+  bool _stoppedBySleep = false;
+  BuildContext? _autoPlayPromptContext;
 
   // Invalidates a pending auto-advance countdown when the related tab changes.
   int _autoPlayGeneration = 0;
@@ -188,8 +193,22 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     }
   }
 
+  Future<void> _onSleepPause() {
+    _stoppedBySleep = true;
+    _autoPlayGeneration++;
+    final promptContext = _autoPlayPromptContext;
+    if (promptContext != null && promptContext.mounted) {
+      Navigator.of(promptContext).pop(null);
+    }
+    if (mounted && _autoAdvanceSecondsLeft != null) {
+      setState(() => _autoAdvanceSecondsLeft = null);
+    }
+    return _controller.pauseVideo();
+  }
+
   Future<void> _onPlayerValueChanged(YoutubePlayerValue value) async {
     _isPlaying = value.playerState == PlayerState.playing;
+    if (_isPlaying) _stoppedBySleep = false;
     if (!_pipSuspended) {
       _pip.update(isPlaying: _isPlaying, isOnPlayerScreen: true);
     }
@@ -213,23 +232,36 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
         final waiter = _unlockWaiter = Completer<void>();
         await waiter.future;
         if (!mounted) return;
+        if (_stoppedBySleep) return;
       }
       final accepted = await _askAutoPlay();
       if (!mounted) return;
-      setState(() => _autoPlayChoice = accepted);
+      // Closed by the sleep timer: the user did not answer, keep the choice.
+      if (_stoppedBySleep && accepted == null) return;
+      setState(() => _autoPlayChoice = accepted ?? false);
     }
 
-    if (_autoPlayChoice != true) return;
+    if (!shouldContinueAutoplay(
+      stoppedBySleep: _stoppedBySleep,
+      autoPlayChoice: _autoPlayChoice,
+    )) {
+      return;
+    }
     await _playNextAfterDelay();
   }
 
-  Future<bool> _askAutoPlay() async {
+  /// Null when the dialog was closed without an answer (sleep timer).
+  Future<bool?> _askAutoPlay() async {
     final accepted = await showDialog<bool>(
       context: context,
       barrierDismissible: false,
-      builder: (context) => const _AutoPlayPromptDialog(),
+      builder: (dialogContext) {
+        _autoPlayPromptContext = dialogContext;
+        return const _AutoPlayPromptDialog();
+      },
     );
-    return accepted ?? false;
+    _autoPlayPromptContext = null;
+    return accepted;
   }
 
   /// Runs [action] (a sheet that leaves the app) without letting the video

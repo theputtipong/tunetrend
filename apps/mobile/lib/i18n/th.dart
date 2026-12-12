@@ -1,5 +1,6 @@
 import 'strings.dart';
 
+String _sleepMinutes(int m) => '$m นาที';
 String _minutesAgo(int n) => '$n นาทีที่แล้ว';
 String _hoursAgo(int n) => '$n ชั่วโมงที่แล้ว';
 String _daysAgo(int n) => '$n วันที่แล้ว';
@@ -72,6 +73,11 @@ const thStrings = AppStrings(
   shareTooltip: 'แชร์',
   lockScreenTooltip: 'ล็อกหน้าจอ',
   pocketLockedHint: 'ล็อกอยู่ · กดค้าง 2 วินาทีเพื่อปลด',
+  sleepTimerTooltip: 'ตั้งเวลาปิด',
+  sleepTimerTitle: 'หยุดเล่นหลังจาก',
+  sleepTimerOff: 'ปิด',
+  sleepTimerMinutes: _sleepMinutes,
+  sleepTimerEndOfVideo: 'จบเพลงนี้',
   shareMessage: _shareMessage,
   errorTitle: 'โหลดเพลงกำลังฮิตไม่สำเร็จ',
   errorDescription: 'เราไม่สามารถเชื่อมต่อกับ TuneTrend service ได้ ตรวจสอบการเชื่อมต่อแล้วลองใหม่อีกครั้ง',

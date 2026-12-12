@@ -16,9 +16,11 @@ import '../models/song.dart';
 import '../services/api_client.dart';
 import '../services/pip.dart';
 import '../services/pocket_mode.dart';
+import '../services/sleep_timer.dart';
 import '../services/unavailable_videos.dart';
 import '../widgets/add_to_playlist_sheet.dart';
 import '../widgets/pocket_lock_overlay.dart';
+import '../widgets/sleep_timer_sheet.dart';
 import '../widgets/song_list_skeleton.dart';
 import '../widgets/song_tile.dart';
 import '../widgets/state_message.dart';
@@ -61,6 +63,11 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     with WidgetsBindingObserver, RouteAware {
   final _api = ApiClient();
   final _pocket = PocketModeController(PluginPocketModeDevice());
+  late final _sleepTarget = _SleepTarget(
+    onSetVolume: (v) => _controller.setVolume(v),
+    onPause: () => _controller.pauseVideo(),
+    onReleasePocket: () => _pocket.unlock(),
+  );
   final _pipGateway = FloatingPipGateway();
   late final _pip = PipArmer(_pipGateway);
   final _isInPip = ValueNotifier<bool>(false);
@@ -194,6 +201,11 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     }
     _handledEnd = true;
     if (!mounted) return;
+
+    if (SleepTimer.instance.stopAtEnd) {
+      await SleepTimer.instance.stopNow();
+      return;
+    }
 
     if (_autoPlayChoice == null) {
       // The prompt dialog would sit above the lock; wait for unlock.
@@ -356,10 +368,12 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
       params: const YoutubePlayerParams(showFullscreenButton: true),
     );
     _playerSub = _controller.stream.listen(_onPlayerValueChanged);
+    SleepTimer.instance.attach(_sleepTarget);
   }
 
   @override
   void dispose() {
+    SleepTimer.instance.detach(_sleepTarget);
     routeObserver.unsubscribe(this);
     WidgetsBinding.instance.removeObserver(this);
     _pocket.removeListener(_syncLockEntry);
@@ -571,6 +585,9 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                           size: 22,
                         ),
                       ),
+                    _SleepTimerButton(
+                      onPressed: () => showSleepTimerSheet(context),
+                    ),
                     IconButton(
                       icon: const Icon(
                         Icons.lock_outline,
@@ -804,6 +821,73 @@ class _AutoPlayPromptDialogState extends State<_AutoPlayPromptDialog> {
           ),
         ),
       ],
+    );
+  }
+}
+
+class _SleepTarget implements SleepTimerTarget {
+  _SleepTarget({
+    required this.onSetVolume,
+    required this.onPause,
+    required this.onReleasePocket,
+  });
+
+  final Future<void> Function(int) onSetVolume;
+  final Future<void> Function() onPause;
+  final void Function() onReleasePocket;
+
+  @override
+  Future<void> setVolume(int v) => onSetVolume(v);
+
+  @override
+  Future<void> pause() => onPause();
+
+  @override
+  void releasePocket() => onReleasePocket();
+}
+
+class _SleepTimerButton extends StatelessWidget {
+  const _SleepTimerButton({required this.onPressed});
+
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final timer = SleepTimer.instance;
+    return ListenableBuilder(
+      listenable: timer,
+      builder: (context, _) {
+        final tooltip = currentStrings.sleepTimerTooltip;
+        if (timer.mode == SleepTimerMode.minutes) {
+          final minutes = ((timer.remaining?.inSeconds ?? 0) / 60).ceil();
+          return Tooltip(
+            message: tooltip,
+            child: InkWell(
+              onTap: onPressed,
+              borderRadius: BorderRadius.circular(20),
+              child: Container(
+                constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+                alignment: Alignment.center,
+                child: Text(
+                  '$minutes\u2032',
+                  style: const TextStyle(color: Colors.white, fontSize: 15),
+                ),
+              ),
+            ),
+          );
+        }
+        return IconButton(
+          icon: Icon(
+            timer.mode == SleepTimerMode.endOfVideo
+                ? Icons.bedtime
+                : Icons.bedtime_outlined,
+            color: Colors.white,
+            size: 22,
+          ),
+          tooltip: tooltip,
+          onPressed: onPressed,
+        );
+      },
     );
   }
 }

@@ -1,5 +1,6 @@
 import 'strings.dart';
 
+String _sleepMinutes(int m) => '$m min';
 String _minutesAgo(int n) => '${n}m ago';
 String _hoursAgo(int n) => '${n}h ago';
 String _daysAgo(int n) => '${n}d ago';
@@ -72,6 +73,11 @@ const enStrings = AppStrings(
   shareTooltip: 'Share',
   lockScreenTooltip: 'Lock screen',
   pocketLockedHint: 'Locked · Hold for 2 seconds to unlock',
+  sleepTimerTooltip: 'Sleep timer',
+  sleepTimerTitle: 'Stop playing after',
+  sleepTimerOff: 'Off',
+  sleepTimerMinutes: _sleepMinutes,
+  sleepTimerEndOfVideo: 'End of this video',
   shareMessage: _shareMessage,
   errorTitle: "Couldn't load trending songs",
   errorDescription: "We couldn't reach the TuneTrend service. Check your connection and try again.",

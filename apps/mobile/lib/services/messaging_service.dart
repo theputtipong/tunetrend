@@ -27,8 +27,9 @@ class MessagingService {
   MessagingService._();
 
   static Future<void> initialize() async {
-    await FirebaseMessaging.instance.requestPermission();
-    await FirebaseMessaging.instance.subscribeToTopic(generalTopic);
+    // Tap handling first: a failing permission/topic call must not lose a
+    // cold-start notification tap.
+    FirebaseMessaging.onMessageOpenedApp.listen(_openFromMessage);
 
     await _localNotifications.initialize(
       settings: const InitializationSettings(
@@ -44,10 +45,21 @@ class MessagingService {
         >()
         ?.createNotificationChannel(_channel);
 
-    FirebaseMessaging.onMessage.listen(_showForegroundNotification);
-    FirebaseMessaging.onMessageOpenedApp.listen(_openFromMessage);
+    final launch = await _localNotifications.getNotificationAppLaunchDetails();
+    if (launch != null && launch.didNotificationLaunchApp) {
+      _openFromPayload(launch.notificationResponse?.payload);
+    }
     final initial = await FirebaseMessaging.instance.getInitialMessage();
     if (initial != null) _openFromMessage(initial);
+
+    FirebaseMessaging.onMessage.listen(_showForegroundNotification);
+
+    try {
+      await FirebaseMessaging.instance.requestPermission();
+      await FirebaseMessaging.instance.subscribeToTopic(generalTopic);
+    } catch (e) {
+      debugPrint('🔔 [Messaging] permission/topic setup failed: $e');
+    }
   }
 
   static void _openFromMessage(RemoteMessage message) {

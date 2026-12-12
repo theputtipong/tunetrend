@@ -16,9 +16,11 @@ import '../models/song.dart';
 import '../services/api_client.dart';
 import '../services/pip.dart';
 import '../services/pocket_mode.dart';
+import '../services/sleep_timer.dart';
 import '../services/unavailable_videos.dart';
 import '../widgets/add_to_playlist_sheet.dart';
 import '../widgets/pocket_lock_overlay.dart';
+import '../widgets/sleep_timer_sheet.dart';
 import '../widgets/song_list_skeleton.dart';
 import '../widgets/song_tile.dart';
 import '../widgets/state_message.dart';
@@ -61,6 +63,11 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     with WidgetsBindingObserver, RouteAware {
   final _api = ApiClient();
   final _pocket = PocketModeController(PluginPocketModeDevice());
+  late final _sleepTarget = _SleepTarget(
+    onSetVolume: (v) => _controller.setVolume(v),
+    onPause: _onSleepPause,
+    onReleasePocket: () => _pocket.unlock(),
+  );
   final _pipGateway = FloatingPipGateway();
   late final _pip = PipArmer(_pipGateway);
   final _isInPip = ValueNotifier<bool>(false);
@@ -78,6 +85,11 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
 
   late bool? _autoPlayChoice = widget.queue != null ? true : null;
   bool _handledEnd = false;
+
+  // Set when the sleep timer stopped playback: nothing may auto-advance until
+  // the user presses play again.
+  bool _stoppedBySleep = false;
+  BuildContext? _autoPlayPromptContext;
 
   // Invalidates a pending auto-advance countdown when the related tab changes.
   int _autoPlayGeneration = 0;
@@ -181,8 +193,22 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     }
   }
 
+  Future<void> _onSleepPause() {
+    _stoppedBySleep = true;
+    _autoPlayGeneration++;
+    final promptContext = _autoPlayPromptContext;
+    if (promptContext != null && promptContext.mounted) {
+      Navigator.of(promptContext).pop(null);
+    }
+    if (mounted && _autoAdvanceSecondsLeft != null) {
+      setState(() => _autoAdvanceSecondsLeft = null);
+    }
+    return _controller.pauseVideo();
+  }
+
   Future<void> _onPlayerValueChanged(YoutubePlayerValue value) async {
     _isPlaying = value.playerState == PlayerState.playing;
+    if (_isPlaying) _stoppedBySleep = false;
     if (!_pipSuspended) {
       _pip.update(isPlaying: _isPlaying, isOnPlayerScreen: true);
     }
@@ -195,29 +221,47 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     _handledEnd = true;
     if (!mounted) return;
 
+    if (SleepTimer.instance.stopAtEnd) {
+      await SleepTimer.instance.stopNow();
+      return;
+    }
+
     if (_autoPlayChoice == null) {
       // The prompt dialog would sit above the lock; wait for unlock.
       if (_pocket.isLocked) {
         final waiter = _unlockWaiter = Completer<void>();
         await waiter.future;
         if (!mounted) return;
+        if (_stoppedBySleep) return;
       }
       final accepted = await _askAutoPlay();
       if (!mounted) return;
-      setState(() => _autoPlayChoice = accepted);
+      // Closed by the sleep timer: the user did not answer, keep the choice.
+      if (_stoppedBySleep && accepted == null) return;
+      setState(() => _autoPlayChoice = accepted ?? false);
     }
 
-    if (_autoPlayChoice != true) return;
+    if (!shouldContinueAutoplay(
+      stoppedBySleep: _stoppedBySleep,
+      autoPlayChoice: _autoPlayChoice,
+    )) {
+      return;
+    }
     await _playNextAfterDelay();
   }
 
-  Future<bool> _askAutoPlay() async {
+  /// Null when the dialog was closed without an answer (sleep timer).
+  Future<bool?> _askAutoPlay() async {
     final accepted = await showDialog<bool>(
       context: context,
       barrierDismissible: false,
-      builder: (context) => const _AutoPlayPromptDialog(),
+      builder: (dialogContext) {
+        _autoPlayPromptContext = dialogContext;
+        return const _AutoPlayPromptDialog();
+      },
     );
-    return accepted ?? false;
+    _autoPlayPromptContext = null;
+    return accepted;
   }
 
   /// Runs [action] (a sheet that leaves the app) without letting the video
@@ -356,10 +400,12 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
       params: const YoutubePlayerParams(showFullscreenButton: true),
     );
     _playerSub = _controller.stream.listen(_onPlayerValueChanged);
+    SleepTimer.instance.attach(_sleepTarget);
   }
 
   @override
   void dispose() {
+    SleepTimer.instance.detach(_sleepTarget);
     routeObserver.unsubscribe(this);
     WidgetsBinding.instance.removeObserver(this);
     _pocket.removeListener(_syncLockEntry);
@@ -571,6 +617,9 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                           size: 22,
                         ),
                       ),
+                    _SleepTimerButton(
+                      onPressed: () => showSleepTimerSheet(context),
+                    ),
                     IconButton(
                       icon: const Icon(
                         Icons.lock_outline,
@@ -804,6 +853,73 @@ class _AutoPlayPromptDialogState extends State<_AutoPlayPromptDialog> {
           ),
         ),
       ],
+    );
+  }
+}
+
+class _SleepTarget implements SleepTimerTarget {
+  _SleepTarget({
+    required this.onSetVolume,
+    required this.onPause,
+    required this.onReleasePocket,
+  });
+
+  final Future<void> Function(int) onSetVolume;
+  final Future<void> Function() onPause;
+  final void Function() onReleasePocket;
+
+  @override
+  Future<void> setVolume(int v) => onSetVolume(v);
+
+  @override
+  Future<void> pause() => onPause();
+
+  @override
+  void releasePocket() => onReleasePocket();
+}
+
+class _SleepTimerButton extends StatelessWidget {
+  const _SleepTimerButton({required this.onPressed});
+
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final timer = SleepTimer.instance;
+    return ListenableBuilder(
+      listenable: timer,
+      builder: (context, _) {
+        final tooltip = currentStrings.sleepTimerTooltip;
+        if (timer.mode == SleepTimerMode.minutes) {
+          final minutes = timer.remainingMinutes ?? 0;
+          return Tooltip(
+            message: tooltip,
+            child: InkWell(
+              onTap: onPressed,
+              borderRadius: BorderRadius.circular(20),
+              child: Container(
+                constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+                alignment: Alignment.center,
+                child: Text(
+                  '$minutes\u2032',
+                  style: const TextStyle(color: Colors.white, fontSize: 15),
+                ),
+              ),
+            ),
+          );
+        }
+        return IconButton(
+          icon: Icon(
+            timer.mode == SleepTimerMode.endOfVideo
+                ? Icons.bedtime
+                : Icons.bedtime_outlined,
+            color: Colors.white,
+            size: 22,
+          ),
+          tooltip: tooltip,
+          onPressed: onPressed,
+        );
+      },
     );
   }
 }

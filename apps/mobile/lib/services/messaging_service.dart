@@ -1,6 +1,10 @@
+import 'dart:convert';
+
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+
+import 'deep_link.dart';
 
 const generalTopic = 'general';
 
@@ -23,14 +27,17 @@ class MessagingService {
   MessagingService._();
 
   static Future<void> initialize() async {
-    await FirebaseMessaging.instance.requestPermission();
-    await FirebaseMessaging.instance.subscribeToTopic(generalTopic);
+    // Tap handling first: a failing permission/topic call must not lose a
+    // cold-start notification tap.
+    FirebaseMessaging.onMessageOpenedApp.listen(_openFromMessage);
 
     await _localNotifications.initialize(
       settings: const InitializationSettings(
         android: AndroidInitializationSettings('@mipmap/ic_launcher'),
         iOS: DarwinInitializationSettings(),
       ),
+      onDidReceiveNotificationResponse: (response) =>
+          _openFromPayload(response.payload),
     );
     await _localNotifications
         .resolvePlatformSpecificImplementation<
@@ -38,7 +45,38 @@ class MessagingService {
         >()
         ?.createNotificationChannel(_channel);
 
+    final launch = await _localNotifications.getNotificationAppLaunchDetails();
+    if (launch != null && launch.didNotificationLaunchApp) {
+      _openFromPayload(launch.notificationResponse?.payload);
+    }
+    final initial = await FirebaseMessaging.instance.getInitialMessage();
+    if (initial != null) _openFromMessage(initial);
+
     FirebaseMessaging.onMessage.listen(_showForegroundNotification);
+
+    try {
+      await FirebaseMessaging.instance.requestPermission();
+      await FirebaseMessaging.instance.subscribeToTopic(generalTopic);
+    } catch (e) {
+      debugPrint('🔔 [Messaging] permission/topic setup failed: $e');
+    }
+  }
+
+  static void _openFromMessage(RemoteMessage message) {
+    final target = parseNotificationData(message.data);
+    if (target != null) DeepLinkOpener.instance.open(target);
+  }
+
+  static void _openFromPayload(String? payload) {
+    if (payload == null || payload.isEmpty) return;
+    try {
+      final decoded = jsonDecode(payload);
+      if (decoded is! Map<String, dynamic>) return;
+      final target = parseNotificationData(decoded);
+      if (target != null) DeepLinkOpener.instance.open(target);
+    } catch (_) {
+      // Malformed payload: ignore.
+    }
   }
 
   static Future<void> _showForegroundNotification(RemoteMessage message) {
@@ -49,6 +87,7 @@ class MessagingService {
       id: notification.hashCode,
       title: notification.title,
       body: notification.body,
+      payload: jsonEncode(message.data),
       notificationDetails: NotificationDetails(
         android: AndroidNotificationDetails(
           _channel.id,

@@ -1,0 +1,12 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.tunetrend.tunetrend_mobile",
+      "sha256_cert_fingerprints": [
+        "80:1C:6A:97:06:9E:51:D9:F4:A1:2B:BA:E7:D5:97:91:9A:A9:27:04:C3:5F:F9:E5:61:E7:35:25:33:75:BE:3D"
+      ]
+    }
+  }
+]

@@ -12,6 +12,8 @@ import '../models/song.dart';
 import 'about_screen.dart';
 import '../services/analytics_service.dart';
 import '../services/api_client.dart';
+import '../services/deep_link.dart';
+import '../services/selection_store.dart';
 import '../widgets/category_filter.dart';
 import '../widgets/country_selector.dart';
 import '../widgets/logo_mark.dart';
@@ -24,11 +26,15 @@ enum _MenuAction { replayTour, language, theme, about }
 
 class TrendsScreen extends StatefulWidget {
   final String initialCountry;
+  final TrendTab initialTab;
+  final String initialCategory;
   final ValueChanged<String>? onCountryChanged;
 
   const TrendsScreen({
     super.key,
     required this.initialCountry,
+    this.initialTab = TrendTab.trending,
+    this.initialCategory = '',
     this.onCountryChanged,
   });
 
@@ -52,8 +58,8 @@ class _TrendsScreenState extends State<TrendsScreen> {
   ];
 
   late String _country = widget.initialCountry;
-  TrendTab _tab = TrendTab.trending;
-  String _category = '';
+  late TrendTab _tab = widget.initialTab;
+  late String _category = widget.initialCategory;
   List<Category> _categories = const [];
   late Future<List<Song>> _songsFuture = _load();
 
@@ -67,10 +73,32 @@ class _TrendsScreenState extends State<TrendsScreen> {
   Future<void> _loadCategories() async {
     try {
       final categories = await _api.fetchCategories(_country);
-      if (mounted) setState(() => _categories = categories);
+      if (!mounted) return;
+      setState(() => _categories = categories);
+      if (_category.isNotEmpty && !categories.any((c) => c.id == _category)) {
+        _resetCategory();
+      }
     } catch (_) {
       // The category filter is optional; hide it when categories fail to load.
+      // Reset in memory only: an offline launch must not erase the saved one.
+      if (mounted && _category.isNotEmpty) _resetCategory(persist: false);
     }
+  }
+
+  void _resetCategory({bool persist = true}) {
+    setState(() {
+      _category = '';
+      _songsFuture = _load();
+    });
+    if (persist) _saveSelection();
+  }
+
+  void _saveSelection() {
+    SelectionStore.instance.save(
+      country: _country,
+      tab: _tab,
+      categoryId: _category,
+    );
   }
 
   @override
@@ -79,7 +107,14 @@ class _TrendsScreenState extends State<TrendsScreen> {
     _loadCategories().then((_) {
       if (!mounted) return;
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!OnboardingController.instance.value && mounted) {
+        if (!mounted) return;
+        // A player opened from a link/notification sits on top: leave the
+        // tour unseen so it shows on a later launch.
+        if (Navigator.of(context).canPop() ||
+            DeepLinkOpener.instance.hasPending) {
+          return;
+        }
+        if (!OnboardingController.instance.value) {
           ShowCaseWidget.of(context).startShowCase(_tourKeys);
           OnboardingController.instance.markSeen();
         }
@@ -103,6 +138,7 @@ class _TrendsScreenState extends State<TrendsScreen> {
     });
     _loadCategories();
     widget.onCountryChanged?.call(code);
+    _saveSelection();
     AnalyticsService().logCountryChanged(code);
   }
 
@@ -112,6 +148,7 @@ class _TrendsScreenState extends State<TrendsScreen> {
       _tab = tab;
       _songsFuture = _load();
     });
+    _saveSelection();
   }
 
   void _selectCategory(String categoryId) {
@@ -124,6 +161,7 @@ class _TrendsScreenState extends State<TrendsScreen> {
       }
       _songsFuture = _load();
     });
+    _saveSelection();
     AnalyticsService().logCategorySelected(categoryId);
   }
 

@@ -39,6 +39,11 @@ class AppStrings {
   final String shareTooltip;
   final String lockScreenTooltip;
   final String pocketLockedHint;
+  final String sleepTimerTooltip;
+  final String sleepTimerTitle;
+  final String sleepTimerOff;
+  final String Function(int m) sleepTimerMinutes;
+  final String sleepTimerEndOfVideo;
   final String Function(String title, String url, String? appUrl) shareMessage;
 
   final String errorTitle;
@@ -205,6 +210,11 @@ class AppStrings {
     required this.shareTooltip,
     required this.lockScreenTooltip,
     required this.pocketLockedHint,
+    required this.sleepTimerTooltip,
+    required this.sleepTimerTitle,
+    required this.sleepTimerOff,
+    required this.sleepTimerMinutes,
+    required this.sleepTimerEndOfVideo,
     required this.shareMessage,
     required this.errorTitle,
     required this.errorDescription,

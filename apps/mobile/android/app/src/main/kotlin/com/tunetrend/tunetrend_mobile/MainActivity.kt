@@ -1,6 +1,7 @@
 package com.tunetrend.tunetrend_mobile
 
 import android.app.PictureInPictureParams
+import android.content.Intent
 import android.os.Build
 import androidx.annotation.RequiresApi
 import android.util.Rational
@@ -10,6 +11,8 @@ import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
     private var autoEnterPip = false
+    private var deepLinkChannel: MethodChannel? = null
+    private var initialLinkConsumed = false
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -27,6 +30,31 @@ class MainActivity : FlutterActivity() {
                     else -> result.notImplemented()
                 }
             }
+        deepLinkChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "tunetrend/deep_link").also {
+            it.setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "getInitialLink" -> {
+                        val url = if (!initialLinkConsumed &&
+                            intent?.action == Intent.ACTION_VIEW &&
+                            (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) == 0
+                        ) {
+                            intent?.data?.toString()
+                        } else null
+                        initialLinkConsumed = true
+                        result.success(url)
+                    }
+                    else -> result.notImplemented()
+                }
+            }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (intent.action == Intent.ACTION_VIEW) {
+            intent.data?.toString()?.let { deepLinkChannel?.invokeMethod("onLink", it) }
+        }
     }
 
     // SDK 26-30 only; SDK 31+ is handled by the floating plugin (OnLeavePiP).

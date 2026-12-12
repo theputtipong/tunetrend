@@ -1,15 +1,19 @@
 import 'package:flutter/material.dart';
 import 'package:showcaseview/showcaseview.dart';
 
-import '../constants/countries.dart';
 import '../constants/onboarding.dart';
 import '../constants/theme.dart';
 import '../i18n/lang.dart';
 import '../services/analytics_service.dart';
 import '../services/auth_service.dart';
+import '../services/deep_link.dart';
+import '../services/selection_store.dart';
 import 'home_shell.dart';
 
 /// Lets screens react to routes pushed over / popped off them.
+/// Lets services (deep links, notifications) navigate without a context.
+final GlobalKey<NavigatorState> appNavigatorKey = GlobalKey<NavigatorState>();
+
 final routeObserver = RouteObserver<ModalRoute<void>>();
 
 class TuneTrendApp extends StatefulWidget {
@@ -31,6 +35,9 @@ class _TuneTrendAppState extends State<TuneTrendApp>
     LangController.instance.load();
     OnboardingController.instance.load();
     AuthService.instance.restore();
+    WidgetsBinding.instance.addPostFrameCallback(
+      (_) => DeepLinkOpener.instance.markReady(),
+    );
   }
 
   @override
@@ -59,15 +66,20 @@ class _TuneTrendAppState extends State<TuneTrendApp>
     AppColors.applyBrightness(brightness);
 
     final locale = WidgetsBinding.instance.platformDispatcher.locale;
-    final initialCountry = detectCountryFromLocale(locale);
+    final selection = SelectionStore.instance.resolve(locale);
 
     return MaterialApp(
+      navigatorKey: appNavigatorKey,
       title: 'TuneTrend',
       debugShowCheckedModeBanner: false,
       theme: buildAppTheme(brightness),
       navigatorObservers: [AnalyticsService().observer, routeObserver],
       builder: (context, child) => ShowCaseWidget(builder: (context) => child!),
-      home: HomeShell(initialCountry: initialCountry),
+      home: HomeShell(
+        initialCountry: selection.country,
+        initialTab: selection.tab,
+        initialCategory: selection.categoryId,
+      ),
     );
   }
 }

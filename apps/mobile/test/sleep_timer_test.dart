@@ -104,7 +104,7 @@ void main() {
     timer.start(const Duration(minutes: 1));
     await at(const Duration(minutes: 1));
     expect(b.calls, ['pause', 'vol100', 'release']);
-    expect(target.calls, isEmpty);
+    expect(target.calls, ['pause', 'release']);
   });
 
   test('end of video mode and stopNow', () async {
@@ -129,7 +129,7 @@ void main() {
     timer.start(const Duration(minutes: 30));
     now = t0.add(const Duration(minutes: 1, seconds: 59));
     expect(timer.remaining, const Duration(minutes: 28, seconds: 1));
-    expect((timer.remaining!.inSeconds / 60).ceil(), 29);
+    expect(timer.remainingMinutes, 29);
   });
 
   test('notifies on minute change and at 10 s left', () async {
@@ -144,4 +144,59 @@ void main() {
     await at(const Duration(seconds: 110));
     expect(n, base + 2);
   });
+
+  test('start during a fade restores volume', () async {
+    timer.start(const Duration(minutes: 1));
+    await at(const Duration(seconds: 55));
+    target.calls.clear();
+    timer.start(const Duration(minutes: 5));
+    expect(target.calls, ['vol100']);
+  });
+
+  test('startEndOfVideo during a fade restores volume', () async {
+    timer.start(const Duration(minutes: 1));
+    await at(const Duration(seconds: 55));
+    target.calls.clear();
+    timer.startEndOfVideo();
+    expect(target.calls, ['vol100']);
+    expect(timer.mode, SleepTimerMode.endOfVideo);
+  });
+
+  test('fire pauses and releases every attached target', () async {
+    final b = _Target();
+    timer.attach(b);
+    timer.start(const Duration(minutes: 1));
+    await at(const Duration(minutes: 1));
+    expect(target.calls, ['pause', 'release']);
+    expect(b.calls, ['pause', 'vol100', 'release']);
+  });
+
+  test('stopNow pauses and releases every attached target', () async {
+    final b = _Target();
+    timer.attach(b);
+    timer.startEndOfVideo();
+    await timer.stopNow();
+    expect(target.calls, ['pause', 'release']);
+    expect(b.calls, ['pause', 'release']);
+  });
+
+  test('remainingMinutes is null when not counting down', () {
+    expect(timer.remainingMinutes, isNull);
+    timer.startEndOfVideo();
+    expect(timer.remainingMinutes, isNull);
+  });
+
+  test('a throwing pause still restores volume and releases pocket', () async {
+    final bad = _ThrowingTarget();
+    timer.attach(bad);
+    timer.start(const Duration(minutes: 1));
+    await at(const Duration(minutes: 1));
+    expect(bad.calls, ['vol100', 'release']);
+    expect(target.calls, ['pause', 'release']);
+  });
+}
+
+class _ThrowingTarget extends _Target {
+  @override
+  Future<void> pause() async => throw StateError('boom');
 }

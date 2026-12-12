@@ -42,9 +42,16 @@ class SleepTimer extends ChangeNotifier {
     return left.isNegative ? Duration.zero : left;
   }
 
+  /// Whole minutes left, rounded up (28m01s -> 29); null unless counting down.
+  int? get remainingMinutes {
+    final r = remaining;
+    return r == null ? null : (r.inSeconds / 60).ceil();
+  }
+
   SleepTimerTarget? get _target => _targets.isEmpty ? null : _targets.last;
 
   void start(Duration d) {
+    _restoreVolumeIfFading();
     _reset();
     _mode = SleepTimerMode.minutes;
     _activeMinutes = d.inMinutes;
@@ -55,6 +62,7 @@ class SleepTimer extends ChangeNotifier {
   }
 
   void startEndOfVideo() {
+    _restoreVolumeIfFading();
     _reset();
     _mode = SleepTimerMode.endOfVideo;
     notifyListeners();
@@ -77,14 +85,35 @@ class SleepTimer extends ChangeNotifier {
   }
 
   Future<void> stopNow() async {
-    final target = _target;
     final wasFading = _fading;
+    await _finish(restoreVolume: wasFading);
+  }
+
+  /// Pauses and releases every attached target (nothing may keep playing);
+  /// restores volume only on the target that was faded (the last attached).
+  Future<void> _finish({required bool restoreVolume}) async {
+    final targets = List<SleepTimerTarget>.of(_targets);
+    final faded = _target;
     _reset();
     notifyListeners();
-    if (target == null) return;
-    await target.pause();
-    if (wasFading) await target.setVolume(100);
-    target.releasePocket();
+    try {
+      for (final t in targets) {
+        try {
+          await t.pause();
+        } catch (e) {
+          debugPrint('SleepTimer: pause failed: $e');
+        }
+      }
+      if (restoreVolume) await faded?.setVolume(100);
+    } finally {
+      for (final t in targets) {
+        t.releasePocket();
+      }
+    }
+  }
+
+  void _restoreVolumeIfFading() {
+    if (_fading) _target?.setVolume(100);
   }
 
   @visibleForTesting
@@ -94,14 +123,7 @@ class SleepTimer extends ChangeNotifier {
     final left = deadline.difference(_clock());
     final seconds = (left.inMilliseconds / 1000).ceil();
     if (seconds <= 0) {
-      final target = _target;
-      _reset();
-      notifyListeners();
-      if (target == null) return;
-      await target.pause();
-      // Restore full volume so the next play is audible.
-      await target.setVolume(100);
-      target.releasePocket();
+      await _finish(restoreVolume: true);
       return;
     }
     if (seconds <= 10) {

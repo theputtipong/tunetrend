@@ -859,7 +859,7 @@ class _SleepTimerButton extends StatelessWidget {
       builder: (context, _) {
         final tooltip = currentStrings.sleepTimerTooltip;
         if (timer.mode == SleepTimerMode.minutes) {
-          final minutes = ((timer.remaining?.inSeconds ?? 0) / 60).ceil();
+          final minutes = timer.remainingMinutes ?? 0;
           return Tooltip(
             message: tooltip,
             child: InkWell(

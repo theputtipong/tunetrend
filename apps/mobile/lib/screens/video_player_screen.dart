@@ -11,14 +11,19 @@ import '../constants/tabs.dart';
 import '../constants/theme.dart';
 import '../i18n/dictionary.dart';
 import '../i18n/lang.dart';
+import '../i18n/strings.dart';
 import '../models/song.dart';
 import '../services/api_client.dart';
+import '../services/pip.dart';
+import '../services/pocket_mode.dart';
 import '../services/unavailable_videos.dart';
 import '../widgets/add_to_playlist_sheet.dart';
+import '../widgets/pocket_lock_overlay.dart';
 import '../widgets/song_list_skeleton.dart';
 import '../widgets/song_tile.dart';
 import '../widgets/state_message.dart';
 import '../widgets/trend_tabs.dart';
+import 'tune_trend_app.dart' show routeObserver;
 
 const _autoPlayDelay = Duration(seconds: 5);
 const _autoPlayPromptCountdownSeconds = 5;
@@ -52,8 +57,22 @@ class VideoPlayerScreen extends StatefulWidget {
   State<VideoPlayerScreen> createState() => _VideoPlayerScreenState();
 }
 
-class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
+class _VideoPlayerScreenState extends State<VideoPlayerScreen>
+    with WidgetsBindingObserver, RouteAware {
   final _api = ApiClient();
+  final _pocket = PocketModeController(PluginPocketModeDevice());
+  final _pipGateway = FloatingPipGateway();
+  late final _pip = PipArmer(_pipGateway);
+  final _isInPip = ValueNotifier<bool>(false);
+  // Keeps the one player widget alive when the layout swaps to PiP-only.
+  final _playerKey = GlobalKey();
+  bool _isPlaying = false;
+  // True while the share / playlist sheet is open so it cannot pop into PiP.
+  bool _pipSuspended = false;
+  // The WebView is drawn by the Navigator overlay (OverlayPortal), above any
+  // widget in this route, so the lock must live in the overlay too.
+  OverlayEntry? _lockEntry;
+  Completer<void>? _unlockWaiter;
   late final YoutubePlayerController _controller;
   StreamSubscription<YoutubePlayerValue>? _playerSub;
 
@@ -163,6 +182,10 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
   }
 
   Future<void> _onPlayerValueChanged(YoutubePlayerValue value) async {
+    _isPlaying = value.playerState == PlayerState.playing;
+    if (!_pipSuspended) {
+      _pip.update(isPlaying: _isPlaying, isOnPlayerScreen: true);
+    }
     if (value.hasError) UnavailableVideos.instance.mark(_videoId);
     final skipBroken = _isQueue && value.hasError;
     if ((value.playerState != PlayerState.ended && !skipBroken) ||
@@ -173,6 +196,12 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
     if (!mounted) return;
 
     if (_autoPlayChoice == null) {
+      // The prompt dialog would sit above the lock; wait for unlock.
+      if (_pocket.isLocked) {
+        final waiter = _unlockWaiter = Completer<void>();
+        await waiter.future;
+        if (!mounted) return;
+      }
       final accepted = await _askAutoPlay();
       if (!mounted) return;
       setState(() => _autoPlayChoice = accepted);
@@ -191,7 +220,22 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
     return accepted ?? false;
   }
 
-  void _shareSong() {
+  /// Runs [action] (a sheet that leaves the app) without letting the video
+  /// pop into PiP, then re-arms if it is still playing.
+  Future<void> _withPipSuspended(Future<void> Function() action) async {
+    _pipSuspended = true;
+    await _pip.update(isPlaying: false, isOnPlayerScreen: true);
+    try {
+      await action();
+    } finally {
+      _pipSuspended = false;
+      if (mounted) {
+        _pip.update(isPlaying: _isPlaying, isOnPlayerScreen: true);
+      }
+    }
+  }
+
+  Future<void> _shareSong() async {
     final box =
         _shareButtonKey.currentContext?.findRenderObject() as RenderBox?;
     final origin = box != null
@@ -199,11 +243,13 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
         : null;
     final url = watchPageUrl(widget.country, _videoId, _relatedTab);
 
-    SharePlus.instance.share(
-      ShareParams(
-        text: currentStrings.shareMessage(_title, url, appDownloadUrl),
-        subject: _title,
-        sharePositionOrigin: origin,
+    await _withPipSuspended(
+      () => SharePlus.instance.share(
+        ShareParams(
+          text: currentStrings.shareMessage(_title, url, appDownloadUrl),
+          subject: _title,
+          sharePositionOrigin: origin,
+        ),
       ),
     );
   }
@@ -277,8 +323,33 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final route = ModalRoute.of(context);
+    if (route != null) routeObserver.subscribe(this, route);
+  }
+
+  // Another player (related song) was pushed over this one: it must not arm.
+  @override
+  void didPushNext() {
+    _pip.update(isPlaying: false, isOnPlayerScreen: false);
+  }
+
+  // The covering screen disarmed the shared native flag on dispose; re-apply.
+  @override
+  void didPopNext() {
+    _pip.reset();
+    if (!_pipSuspended) {
+      _pip.update(isPlaying: _isPlaying, isOnPlayerScreen: true);
+    }
+  }
+
+  @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _pocket.addListener(_syncLockEntry);
+    _isInPip.addListener(_unlockWhenPipEntered);
     _controller = YoutubePlayerController.fromVideoId(
       videoId: widget.videoId,
       autoPlay: true,
@@ -289,10 +360,105 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
 
   @override
   void dispose() {
+    routeObserver.unsubscribe(this);
+    WidgetsBinding.instance.removeObserver(this);
+    _pocket.removeListener(_syncLockEntry);
+    _isInPip.removeListener(_unlockWhenPipEntered);
+    _lockEntry?.remove();
+    _lockEntry?.dispose();
+    _lockEntry = null;
+    if (!(_unlockWaiter?.isCompleted ?? true)) _unlockWaiter!.complete();
+    _pip.update(isPlaying: false, isOnPlayerScreen: false);
+    _pocket.dispose();
+    _isInPip.dispose();
     _playerSub?.cancel();
     _controller.close();
     _scrollController.dispose();
     super.dispose();
+  }
+
+  void _unlockWhenPipEntered() {
+    if (_isInPip.value && _pocket.isLocked) _pocket.unlock();
+  }
+
+  // Bottom edge of the player in screen coordinates (0 if not laid out).
+  double _videoBottom() {
+    final box = _playerKey.currentContext?.findRenderObject() as RenderBox?;
+    if (box == null || !box.hasSize || !box.attached) return 0;
+    return box.localToGlobal(Offset(0, box.size.height)).dy;
+  }
+
+  void _syncLockEntry() {
+    if (_pocket.isLocked && _lockEntry == null) {
+      if (_isInPip.value) {
+        _pocket.unlock();
+        return;
+      }
+      final videoBottom = _videoBottom();
+      final entry = OverlayEntry(
+        builder: (_) => Material(
+          type: MaterialType.transparency,
+          child: PocketLockOverlay(
+            onUnlock: _pocket.unlock,
+            videoBottom: videoBottom,
+          ),
+        ),
+      );
+      _lockEntry = entry;
+      Overlay.of(context, rootOverlay: true).insert(entry);
+    } else if (!_pocket.isLocked && _lockEntry != null) {
+      _lockEntry!.remove();
+      _lockEntry!.dispose();
+      _lockEntry = null;
+      if (!(_unlockWaiter?.isCompleted ?? true)) _unlockWaiter!.complete();
+    }
+  }
+
+  @override
+  void didChangeMetrics() => _refreshPipSoon();
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _refreshPipSoon();
+    if (state == AppLifecycleState.paused) _pauseIfHiddenOutsidePip();
+  }
+
+  // PiP flags lag the lifecycle/metrics events, so poll again shortly after.
+  void _refreshPipSoon() {
+    _refreshPipState();
+    for (final ms in const [300, 1000]) {
+      Future<void>.delayed(Duration(milliseconds: ms), () {
+        if (mounted) _refreshPipState();
+      });
+    }
+  }
+
+  Future<void> _refreshPipState() async {
+    try {
+      final inPip = await _pipGateway.isInPip();
+      if (mounted) _isInPip.value = inPip;
+    } catch (e) {
+      debugPrint('PiP state error: $e');
+    }
+  }
+
+  Future<void> _pauseIfHiddenOutsidePip() async {
+    try {
+      // Entering PiP can also report `paused`; wait, then re-check.
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+      if (!mounted) return;
+      final state = WidgetsBinding.instance.lifecycleState;
+      if (state != AppLifecycleState.paused &&
+          state != AppLifecycleState.hidden) {
+        return;
+      }
+      final inPip = await _pipGateway.isInPip();
+      if (!mounted) return;
+      _isInPip.value = inPip;
+      if (shouldPauseOnHide(isInPip: inPip)) await _controller.pauseVideo();
+    } catch (e) {
+      debugPrint('Hidden-audio guard error: $e');
+    }
   }
 
   @override
@@ -303,6 +469,44 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
         MediaQuery.sizeOf(context).shortestSide >=
         _tabletShortestSideBreakpoint;
 
+    return ListenableBuilder(
+      listenable: _pocket,
+      builder: (context, _) => ValueListenableBuilder<bool>(
+        valueListenable: _isInPip,
+        builder: (context, inPip, _) {
+          // A tiny (PiP) window turns landscape; auto-fullscreen would pause it.
+          final player = YoutubePlayer(
+            key: _playerKey,
+            controller: _controller,
+            autoFullScreen:
+                shouldAutoFullScreen(
+                  isTablet: isTablet,
+                  isInPip: inPip,
+                  shortestSide: MediaQuery.sizeOf(context).shortestSide,
+                ) &&
+                !_pocket.isLocked,
+          );
+          if (inPip) {
+            return ColoredBox(
+              color: Colors.black,
+              child: Center(
+                child: AspectRatio(aspectRatio: 16 / 9, child: player),
+              ),
+            );
+          }
+          return ListenableBuilder(
+            listenable: _pocket,
+            builder: (context, _) => PopScope(
+              canPop: !_pocket.isLocked,
+              child: _buildScaffold(t, lang, player),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _buildScaffold(AppStrings t, AppLang lang, Widget player) {
     return Scaffold(
       backgroundColor: Colors.black,
       floatingActionButton: FloatingActionButton.small(
@@ -353,10 +557,12 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
                     ),
                     if (kLoginEnabled)
                       IconButton(
-                        onPressed: () => showAddToPlaylistSheet(
-                          context,
-                          _currentSong,
-                          source: 'player',
+                        onPressed: () => _withPipSuspended(
+                          () => showAddToPlaylistSheet(
+                            context,
+                            _currentSong,
+                            source: 'player',
+                          ),
                         ),
                         tooltip: t.addToPlaylistTooltip,
                         icon: const Icon(
@@ -365,6 +571,15 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
                           size: 22,
                         ),
                       ),
+                    IconButton(
+                      icon: const Icon(
+                        Icons.lock_outline,
+                        color: Colors.white,
+                        size: 22,
+                      ),
+                      tooltip: t.lockScreenTooltip,
+                      onPressed: _pocket.lock,
+                    ),
                     IconButton(
                       key: _shareButtonKey,
                       onPressed: _shareSong,
@@ -379,13 +594,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
                 ),
                 ConstrainedBox(
                   constraints: BoxConstraints(maxHeight: maxVideoHeight),
-                  child: AspectRatio(
-                    aspectRatio: 16 / 9,
-                    child: YoutubePlayer(
-                      controller: _controller,
-                      autoFullScreen: !isTablet,
-                    ),
-                  ),
+                  child: AspectRatio(aspectRatio: 16 / 9, child: player),
                 ),
                 if (_autoAdvanceSecondsLeft != null)
                   Container(

@@ -1,12 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:showcaseview/showcaseview.dart';
 
-import '../constants/countries.dart';
 import '../constants/onboarding.dart';
 import '../constants/theme.dart';
 import '../i18n/lang.dart';
 import '../services/analytics_service.dart';
 import '../services/auth_service.dart';
+import '../services/selection_store.dart';
 import 'home_shell.dart';
 
 /// Lets screens react to routes pushed over / popped off them.
@@ -59,7 +59,7 @@ class _TuneTrendAppState extends State<TuneTrendApp>
     AppColors.applyBrightness(brightness);
 
     final locale = WidgetsBinding.instance.platformDispatcher.locale;
-    final initialCountry = detectCountryFromLocale(locale);
+    final selection = SelectionStore.instance.resolve(locale);
 
     return MaterialApp(
       title: 'TuneTrend',
@@ -67,7 +67,11 @@ class _TuneTrendAppState extends State<TuneTrendApp>
       theme: buildAppTheme(brightness),
       navigatorObservers: [AnalyticsService().observer, routeObserver],
       builder: (context, child) => ShowCaseWidget(builder: (context) => child!),
-      home: HomeShell(initialCountry: initialCountry),
+      home: HomeShell(
+        initialCountry: selection.country,
+        initialTab: selection.tab,
+        initialCategory: selection.categoryId,
+      ),
     );
   }
 }

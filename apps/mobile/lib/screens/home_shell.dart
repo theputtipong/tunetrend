@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../constants/auth_config.dart';
+import '../constants/tabs.dart';
 import '../constants/theme.dart';
 import '../i18n/dictionary.dart';
 import 'playlists_screen.dart';
@@ -9,8 +10,15 @@ import 'trends_screen.dart';
 
 class HomeShell extends StatefulWidget {
   final String initialCountry;
+  final TrendTab initialTab;
+  final String initialCategory;
 
-  const HomeShell({super.key, required this.initialCountry});
+  const HomeShell({
+    super.key,
+    required this.initialCountry,
+    this.initialTab = TrendTab.trending,
+    this.initialCategory = '',
+  });
 
   @override
   State<HomeShell> createState() => _HomeShellState();
@@ -29,6 +37,8 @@ class _HomeShellState extends State<HomeShell> {
         children: [
           TrendsScreen(
             initialCountry: widget.initialCountry,
+            initialTab: widget.initialTab,
+            initialCategory: widget.initialCategory,
             onCountryChanged: (code) => setState(() => _country = code),
           ),
           SearchScreen(country: _country),

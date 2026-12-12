@@ -8,6 +8,7 @@ import 'package:package_info_plus/package_info_plus.dart';
 import '../constants/theme.dart';
 import '../services/messaging_service.dart';
 import '../services/remote_config_service.dart';
+import '../services/selection_store.dart';
 import '../utils/version.dart';
 import 'force_update_app.dart';
 import 'maintenance_app.dart';
@@ -39,6 +40,7 @@ class _SplashAppState extends State<SplashApp> {
     FirebaseMessaging.onBackgroundMessage(firebaseMessagingBackgroundHandler);
     unawaited(MessagingService.initialize());
     await RemoteConfigController.instance.load();
+    await SelectionStore.instance.load();
 
     final snapshot = RemoteConfigController.instance.value;
     final packageInfo = await PackageInfo.fromPlatform();

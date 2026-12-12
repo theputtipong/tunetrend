@@ -79,16 +79,17 @@ class _TrendsScreenState extends State<TrendsScreen> {
       }
     } catch (_) {
       // The category filter is optional; hide it when categories fail to load.
-      if (mounted && _category.isNotEmpty) _resetCategory();
+      // Reset in memory only: an offline launch must not erase the saved one.
+      if (mounted && _category.isNotEmpty) _resetCategory(persist: false);
     }
   }
 
-  void _resetCategory() {
+  void _resetCategory({bool persist = true}) {
     setState(() {
       _category = '';
       _songsFuture = _load();
     });
-    _saveSelection();
+    if (persist) _saveSelection();
   }
 
   void _saveSelection() {

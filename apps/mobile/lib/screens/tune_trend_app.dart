@@ -6,10 +6,14 @@ import '../constants/theme.dart';
 import '../i18n/lang.dart';
 import '../services/analytics_service.dart';
 import '../services/auth_service.dart';
+import '../services/deep_link.dart';
 import '../services/selection_store.dart';
 import 'home_shell.dart';
 
 /// Lets screens react to routes pushed over / popped off them.
+/// Lets services (deep links, notifications) navigate without a context.
+final GlobalKey<NavigatorState> appNavigatorKey = GlobalKey<NavigatorState>();
+
 final routeObserver = RouteObserver<ModalRoute<void>>();
 
 class TuneTrendApp extends StatefulWidget {
@@ -31,6 +35,9 @@ class _TuneTrendAppState extends State<TuneTrendApp>
     LangController.instance.load();
     OnboardingController.instance.load();
     AuthService.instance.restore();
+    WidgetsBinding.instance.addPostFrameCallback(
+      (_) => DeepLinkOpener.instance.markReady(),
+    );
   }
 
   @override
@@ -62,6 +69,7 @@ class _TuneTrendAppState extends State<TuneTrendApp>
     final selection = SelectionStore.instance.resolve(locale);
 
     return MaterialApp(
+      navigatorKey: appNavigatorKey,
       title: 'TuneTrend',
       debugShowCheckedModeBanner: false,
       theme: buildAppTheme(brightness),

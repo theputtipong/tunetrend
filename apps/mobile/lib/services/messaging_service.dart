@@ -1,6 +1,10 @@
+import 'dart:convert';
+
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+
+import 'deep_link.dart';
 
 const generalTopic = 'general';
 
@@ -31,6 +35,8 @@ class MessagingService {
         android: AndroidInitializationSettings('@mipmap/ic_launcher'),
         iOS: DarwinInitializationSettings(),
       ),
+      onDidReceiveNotificationResponse: (response) =>
+          _openFromPayload(response.payload),
     );
     await _localNotifications
         .resolvePlatformSpecificImplementation<
@@ -39,6 +45,26 @@ class MessagingService {
         ?.createNotificationChannel(_channel);
 
     FirebaseMessaging.onMessage.listen(_showForegroundNotification);
+    FirebaseMessaging.onMessageOpenedApp.listen(_openFromMessage);
+    final initial = await FirebaseMessaging.instance.getInitialMessage();
+    if (initial != null) _openFromMessage(initial);
+  }
+
+  static void _openFromMessage(RemoteMessage message) {
+    final target = parseNotificationData(message.data);
+    if (target != null) DeepLinkOpener.instance.open(target);
+  }
+
+  static void _openFromPayload(String? payload) {
+    if (payload == null || payload.isEmpty) return;
+    try {
+      final decoded = jsonDecode(payload);
+      if (decoded is! Map<String, dynamic>) return;
+      final target = parseNotificationData(decoded);
+      if (target != null) DeepLinkOpener.instance.open(target);
+    } catch (_) {
+      // Malformed payload: ignore.
+    }
   }
 
   static Future<void> _showForegroundNotification(RemoteMessage message) {
@@ -49,6 +75,7 @@ class MessagingService {
       id: notification.hashCode,
       title: notification.title,
       body: notification.body,
+      payload: jsonEncode(message.data),
       notificationDetails: NotificationDetails(
         android: AndroidNotificationDetails(
           _channel.id,

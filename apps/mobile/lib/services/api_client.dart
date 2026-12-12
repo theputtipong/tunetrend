@@ -259,6 +259,28 @@ class ApiClient {
     });
   }
 
+  /// Best-effort title lookup through YouTube oEmbed; null on any failure.
+  Future<String?> fetchVideoTitle(String videoId) async {
+    try {
+      final response = await dio.get<Object?>(
+        'https://www.youtube.com/oembed',
+        queryParameters: {
+          'format': 'json',
+          'url': 'https://www.youtube.com/watch?v=$videoId',
+        },
+        options: Options(
+          connectTimeout: const Duration(seconds: 3),
+          receiveTimeout: const Duration(seconds: 3),
+        ),
+      );
+      final data = response.data;
+      final title = data is Map<String, dynamic> ? data['title'] : null;
+      return title is String ? title : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
   Future<bool> recordHit(String videoId, String country, String query) async {
     final data = await _request(
       'POST',

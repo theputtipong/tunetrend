@@ -14,9 +14,9 @@
     "@vercel/analytics": "^2.0.1",
     "@vercel/speed-insights": "^2.1.0",
     "driver.js": "^1.14.0",
-    "next": "16.4.5",
-    "react": "19.2.8",
-    "react-dom": "19.2.8",
+    "next": "16.4.6",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
     "react-youtube": "^10.1.0",
     "web-vitals": "^6.2.3"
   },
@@ -26,8 +26,8 @@
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "eslint": "^10",
-    "eslint-config-next": "16.4.5",
+    "eslint-config-next": "16.4.6",
     "tailwindcss": "^4",
-    "typescript": "^7"
+    "typescript": "~6.0.3"
   }
 }

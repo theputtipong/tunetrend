@@ -34,8 +34,10 @@ void main() {
   test('unlock restores', () async {
     await controller.lock();
     await controller.unlock();
-    expect(device.calls.sublist(device.calls.length - 2),
-        ['restore', 'keepOn:false']);
+    expect(device.calls.sublist(device.calls.length - 2), [
+      'restore',
+      'keepOn:false',
+    ]);
     expect(controller.isLocked, false);
   });
 
@@ -54,8 +56,10 @@ void main() {
     await controller.lock();
     controller.dispose();
     await Future<void>.delayed(Duration.zero);
-    expect(device.calls.sublist(device.calls.length - 2),
-        ['restore', 'keepOn:false']);
+    expect(device.calls.sublist(device.calls.length - 2), [
+      'restore',
+      'keepOn:false',
+    ]);
   });
 
   test('notifies listeners on lock and unlock', () async {
